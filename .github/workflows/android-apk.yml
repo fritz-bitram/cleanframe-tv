@@ -1,0 +1,55 @@
+name: Android APK
+
+# Builds the Google TV app on every push to main and publishes it as the latest release.
+# Download link: https://github.com/<owner>/<repo>/releases/latest/download/CleanFrame.apk
+# Optional secrets for a stable signature: CLEANFRAME_KEYSTORE_B64, CLEANFRAME_KEYSTORE_PASSWORD.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the web app
+        run: python3 scripts/check.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Signing key from secrets (optional)
+        env:
+          KEY_B64: ${{ secrets.CLEANFRAME_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/cleanframe.jks"
+            echo "CLEANFRAME_KEYSTORE=$RUNNER_TEMP/cleanframe.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No signing secret set; this APK uses a one-off debug key."
+          fi
+      - name: Build APK
+        env:
+          CLEANFRAME_KEYSTORE_PASSWORD: ${{ secrets.CLEANFRAME_KEYSTORE_PASSWORD }}
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk CleanFrame.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CleanFrame-apk
+          path: CleanFrame.apk
+      - name: Publish as latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: CleanFrame build ${{ github.run_number }}
+          make_latest: 'true'
+          files: CleanFrame.apk

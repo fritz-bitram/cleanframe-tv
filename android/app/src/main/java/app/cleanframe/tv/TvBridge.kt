@@ -1,0 +1,209 @@
+package app.cleanframe.tv
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.media.tv.TvContract
+import android.media.tv.TvInputInfo
+import android.media.tv.TvInputManager
+import android.provider.Settings
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.webkit.JavascriptInterface
+import android.widget.EditText
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * window.CleanFrameAndroid. Every method returns JSON text; failures are {"error": "..."}.
+ * The matching JavaScript adapter is in app/device.js (androidDevice).
+ */
+class TvBridge(
+    private val activity: Activity,
+    private val iconDir: File,
+    private val runJs: (String) -> Unit,
+) {
+    private val pm get() = activity.packageManager
+    private val names = activity.getSharedPreferences("input-names", Context.MODE_PRIVATE)
+
+    @JavascriptInterface
+    fun apps(): String = guard {
+        val out = JSONArray()
+        val seen = HashSet<String>()
+        for (info in launcherActivities(Intent.CATEGORY_LEANBACK_LAUNCHER)) {
+            val pkg = info.activityInfo.packageName
+            if (pkg == activity.packageName || !seen.add(pkg)) continue
+            out.put(JSONObject()
+                .put("pkg", pkg)
+                .put("name", info.loadLabel(pm).toString())
+                .put("icon", iconPath(pkg, info)))
+        }
+        out.toString()
+    }
+
+    @JavascriptInterface
+    fun launch(pkg: String): String = guard {
+        if (!PACKAGE.matches(pkg)) return@guard error("This app has no launch target.")
+        val intent = pm.getLeanbackLaunchIntentForPackage(pkg)
+            ?: pm.getLaunchIntentForPackage(pkg)
+            ?: return@guard error("This app is not installed on the TV.")
+        start(intent)
+    }
+
+    @JavascriptInterface
+    fun inputs(): String = guard {
+        val tim = inputManager() ?: return@guard error("This TV does not report its inputs.")
+        val out = JSONArray()
+        for (info in hdmiPorts(tim)) {
+            out.put(JSONObject()
+                .put("id", info.id)
+                .put("label", info.loadLabel(activity).toString())
+                .put("name", nameFor(info) ?: "")
+                .put("connected", tim.getInputState(info.id) != TvInputManager.INPUT_STATE_DISCONNECTED))
+        }
+        out.toString()
+    }
+
+    @JavascriptInterface
+    fun setInput(id: String): String = guard {
+        val tim = inputManager() ?: return@guard error("This TV does not report its inputs.")
+        if (hdmiPorts(tim).none { it.id == id }) return@guard error("This HDMI input is no longer available.")
+        try {
+            start(Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(id)))
+        } catch (e: ActivityNotFoundException) {
+            error("The TV could not open this input.", "Use the remote's input button instead.")
+        }
+    }
+
+    /** Shows a native text field (the TV keyboard works there) and answers through CleanFrameAndroidReply. */
+    @JavascriptInterface
+    fun rename(request: String): String = guard {
+        val req = JSONObject(request)
+        val reply = req.getString("reply")
+        val inputId = req.getString("input")
+        val fallback = req.optString("fallback", "HDMI")
+        if (!REPLY.matches(reply)) return@guard error("Invalid request.")
+        val tim = inputManager() ?: return@guard error("This TV does not report its inputs.")
+        val info = hdmiPorts(tim).firstOrNull { it.id == inputId }
+            ?: return@guard error("This HDMI input is no longer available.")
+        activity.runOnUiThread { showRename(reply, info, req.optString("current", fallback), fallback) }
+        ok()
+    }
+
+    @JavascriptInterface
+    fun openHome(): String = guard {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val target = launcherActivities(null, home)
+            .map { it.activityInfo }
+            .filter { it.packageName != activity.packageName }
+            .sortedBy { if (it.packageName == GOOGLE_TV_HOME) 0 else 1 }
+            .firstOrNull() ?: return@guard error("No other Home screen is installed.")
+        start(home.setClassName(target.packageName, target.name))
+    }
+
+    @JavascriptInterface
+    fun openSettings(): String = guard { start(Intent(Settings.ACTION_SETTINGS)) }
+
+    private fun showRename(reply: String, info: TvInputInfo, current: String, fallback: String) {
+        var answered = false
+        fun answer(json: JSONObject) {
+            if (answered) return
+            answered = true
+            runJs("window.CleanFrameAndroidReply&&window.CleanFrameAndroidReply(" +
+                JSONObject.quote(reply) + "," + JSONObject.quote(json.toString()) + ")")
+        }
+        val field = EditText(activity).apply {
+            setText(current)
+            setSelectAllOnFocus(true)
+            hint = activity.getString(R.string.rename_hint, fallback)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            isSingleLine = true
+        }
+        val dialog = AlertDialog.Builder(activity)
+            .setTitle(activity.getString(R.string.rename_title, fallback))
+            .setView(field)
+            .setPositiveButton(R.string.rename_save) { _, _ ->
+                val name = field.text.toString().trim().take(MAX_NAME)
+                if (name.isEmpty()) names.edit().remove(info.id).apply()
+                else names.edit().putString(info.id, name).apply()
+                answer(JSONObject().put("name", nameFor(info) ?: info.loadLabel(activity).toString()))
+            }
+            .setNegativeButton(R.string.rename_cancel, null)
+            .create()
+        dialog.setOnDismissListener { answer(JSONObject().put("error", "Rename cancelled.").put("cancelled", true)) }
+        dialog.show()
+        field.requestFocus()
+    }
+
+    /** Own name first, then a name set in the TV's input settings, else none (the label is used). */
+    private fun nameFor(info: TvInputInfo): String? =
+        names.getString(info.id, null)?.takeIf { it.isNotBlank() }
+            ?: info.loadCustomLabel(activity)?.toString()?.takeIf { it.isNotBlank() }
+
+    private fun inputManager(): TvInputManager? =
+        activity.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+
+    /** Physical HDMI ports only: CEC devices behind a port have a parentId and are skipped. */
+    private fun hdmiPorts(tim: TvInputManager): List<TvInputInfo> =
+        tim.tvInputList.filter { it.type == TvInputInfo.TYPE_HDMI && it.parentId == null && !it.isHidden(activity) }
+
+    @Suppress("DEPRECATION")
+    private fun launcherActivities(category: String?, base: Intent? = null): List<ResolveInfo> {
+        val intent = base ?: Intent(Intent.ACTION_MAIN).addCategory(category)
+        return pm.queryIntentActivities(intent, 0)
+    }
+
+    /** Caches a PNG of the app icon, served to the page as /icons/<package>.png. */
+    private fun iconPath(pkg: String, info: ResolveInfo): String {
+        val file = File(iconDir, "$pkg.png")
+        return try {
+            val updated = pm.getPackageInfo(pkg, 0).lastUpdateTime
+            if (!file.exists() || file.lastModified() < updated) {
+                val drawable = info.activityInfo.loadIcon(pm)
+                val bitmap = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, ICON_PX, ICON_PX)
+                drawable.draw(Canvas(bitmap))
+                FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bitmap.recycle()
+            }
+            "/icons/$pkg.png"
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
+    private fun start(intent: Intent): String {
+        activity.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return ok()
+    }
+
+    private inline fun guard(block: () -> String): String = try {
+        block()
+    } catch (e: ActivityNotFoundException) {
+        error("The TV could not open this screen.")
+    } catch (e: SecurityException) {
+        error("The TV did not allow this action.", e.javaClass.simpleName)
+    } catch (e: Exception) {
+        error("The TV could not complete this action.", e.javaClass.simpleName)
+    }
+
+    private fun ok() = JSONObject().put("ok", true).toString()
+    private fun error(message: String, detail: String = "") =
+        JSONObject().put("error", message).apply { if (detail.isNotEmpty()) put("detail", detail) }.toString()
+
+    private companion object {
+        const val GOOGLE_TV_HOME = "com.google.android.apps.tv.launcherx"
+        const val ICON_PX = 160
+        const val MAX_NAME = 40
+        val PACKAGE = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
+        val REPLY = Regex("^r[0-9]{1,9}$")
+    }
+}
