@@ -1,0 +1,31 @@
+# Gruppe | Paket | Was es ist
+# Quellen: tvdebloat.com (TCL 55C7K UK, 65C7K BR), techpp.app Debloat-Liste. Alles wird nur deaktiviert (umkehrbar).
+# Gruppe "werbung" läuft immer, die übrigen fragt das Skript einzeln ab.
+werbung|com.tcl.logkit|Sendet Protokolle an TCL
+werbung|tv.samba.ssm.ui|Samba TV: Tracking des Sehverhaltens
+werbung|com.tcl.usercenter|TCL-Konto und Anmelde-Hinweise
+werbung|com.tcl.tv.tclhome_passive|Schiebt TCL-Inhalte auf den Startbildschirm
+werbung|com.tcl.partnercustomizer|TCL-Werbezeilen im Google-TV-Startbildschirm
+werbung|com.tcl.waterfall.overseas|TCL-Film- und Serienempfehlungen
+werbung|com.tcl.messagebox|TCL-Werbenachrichten
+werbung|com.tcl.interactive|TCL-Hintergrunddienst (TIAS)
+werbung|com.tcl.channelplus|TCL Channel (Gratis-Sender mit Werbung)
+werbung|com.tcl.tv.plus|TCL TV+
+werbung|com.tcl.exhibit|Händler-Demomodus
+werbung|com.tcl.esticker|Händler- und Soundbar-Demo
+werbung|com.tcl.hotelmenu|Hotelmodus
+werbung|com.tcl.guard|TCL-„Cleaner“ und App-Manager
+werbung|com.tcl.smartlink.core|Installiert im Hintergrund Apps
+werbung|android.autoinstalls.config.google.gtvpai|Installiert Partner-Apps im Hintergrund
+werbung|com.google.android.partnersetup|Google-Partnerzuordnung (Werbe-Pings)
+werbung|com.google.android.feedback|Google-Feedback und Telemetrie
+werbung|com.android.tv.feedbackconsent|Einwilligungsdialog für Feedback
+werbung|com.google.android.play.games|Google Play Games
+werbung|com.tcl.ocean.instructions|Eingebautes Handbuch
+werbung|com.tcl.repairguide|Eingebaute Reparaturhilfe
+alexa|com.tcl.smartalexa|Amazon Alexa
+spiegeln|com.tcl.miracast|Miracast-Bildschirmspiegelung (Chromecast bleibt)
+spiegeln|com.tcl.magiconnectfree|TCL T-Cast / MagiConnect
+ytmusic|com.google.android.youtube.tvmusic|YouTube Music
+assistant|com.google.android.katniss|Google Assistant und Mikrofon-Taste
+tracking|com.tcl.ttvs|TCL-Analyse und Samba-TV-Kern, ABER auch der Firmware-Updater
