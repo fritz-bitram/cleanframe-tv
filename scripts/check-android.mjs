@@ -17,7 +17,10 @@ function fakeBridge() {
     { id: 'com.tcl.tvinput/.HdmiService/HW3', label: 'HDMI 2', name: '', connected: true, active: false },
     { id: 'com.tcl.tvinput/.HdmiService/HW4', label: 'HDMI 3', name: '', connected: false, active: false }
   ];
-  const calls = [];
+  const calls = [], keys = {};
+  // Like the TV, the bridge keeps chosen icons across restarts.
+  const savedIcons = JSON.parse(sessionStorage.getItem('fakeIcons') || '{}');
+  inputs.forEach(i => { if (savedIcons[i.id]) i.icon = savedIcons[i.id]; });
   window.__androidCalls = calls;
   const reply = value => JSON.stringify(value);
   window.CleanFrameAndroid = {
@@ -38,6 +41,20 @@ function fakeBridge() {
       return reply({ ok: true });
     },
     openHome: () => { calls.push(['openHome']); return reply({ ok: true }); },
+    homeAvailable: () => reply({ available: window.__homeAvailable === true }),
+    setIcon: raw => {
+      const req = JSON.parse(raw); calls.push(['setIcon', req.input, req.icon]);
+      const item = inputs.find(i => i.id === req.input);
+      if (item) item.icon = req.icon;
+      savedIcons[req.input] = req.icon; sessionStorage.setItem('fakeIcons', JSON.stringify(savedIcons));
+      return reply({ ok: true });
+    },
+    remoteKeys: () => reply(keys),
+    learnKey: raw => {
+      const req = JSON.parse(raw); calls.push(['learnKey', req.target]);
+      setTimeout(() => { keys[req.target] = 'KEYCODE_PROG_RED'; window.CleanFrameAndroidReply(req.reply, JSON.stringify({ ok: true })); }, 20);
+      return reply({ ok: true });
+    },
     openSettings: () => { calls.push(['openSettings']); return reply({ ok: true }); }
   };
 }
@@ -52,7 +69,7 @@ try {
   await page.addInitScript(() => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('cleanframe.home.v1', JSON.stringify({ version: 2, look: { bg: 'photo', layout: 'dock', apps: 'both', controls: 'icons', focus: 'glass', material: 'soft', font: 'manrope', wall: 'misty' },
+    localStorage.setItem('cleanframe.home.v1', JSON.stringify({ version: 2, look: { bg: 'photo', layout: 'dock', apps: 'both', controls: 'icons', focus: 'glass', material: 'soft', font: 'manrope', wall: 'glacier' },
       home: ['netflix', 'youtube', 'com.plexapp.android', 'hdmi.1', 'hdmi.2'], recent: [], lastApp: 'netflix', mode: 'fixed',
       appRecords: [{ id: 'com.plexapp.android', appId: 'com.plexapp.android', name: 'Plex', brand: '', icon: '' },
         { id: 'hdmi.1', appId: 'hdmi.1', name: 'PlayStation', brand: 'hdmi', icon: '' }, { id: 'hdmi.2', appId: 'hdmi.2', name: 'HDMI 2', brand: 'hdmi', icon: '' }] }));
@@ -68,7 +85,14 @@ try {
   check('Art Mode is hidden without a native Art app', JSON.stringify(controls) === JSON.stringify(['util.apps', 'util.settings']), controls);
   const tile = await page.locator('#track .tile').nth(3).textContent();
   check('HDMI tile shows its custom name', /PlayStation/.test(tile), tile);
-  check('HDMI tile uses the bundled HDMI mark', await page.locator('#track .tile').nth(3).locator('[data-mark="hdmi"]').count() === 1);
+  check('PlayStation input gets the console icon', await page.locator('#track .tile').nth(3).locator('[data-mark="console"]').count() === 1);
+  check('Unnamed input keeps the HDMI icon', await page.locator('#track .tile').nth(4).locator('[data-mark="hdmi"]').count() === 1);
+  check('Google TV layout is active', await page.evaluate(() => document.querySelector('.stage').classList.contains('p-android')));
+  const dock = await page.evaluate(() => { const r = document.querySelector('#track .tile').getBoundingClientRect(); return Math.round(r.bottom); });
+  check('Dock sits lower on Google TV', dock > 930 && dock <= 990, dock);
+  const sizes = await page.evaluate(() => ({ clock: document.querySelector('.caption .clock').getBoundingClientRect().height,
+    label: parseFloat(getComputedStyle(document.querySelector('#track .tile .label')).fontSize) }));
+  check('Clock is larger and tile labels smaller', sizes.clock > 90 && sizes.label <= 30, sizes);
   await page.screenshot({ path: out + 'home-dock.png' });
 
   await page.keyboard.press('Enter');
@@ -82,18 +106,19 @@ try {
 
   s = await page.evaluate(() => window.ShoreQA.nav('up', 'right', 'ok'));
   check('Settings opens from the second Home control', s.view === 'settings', s.view);
-  s = await page.evaluate(() => window.ShoreQA.activate('settings.group.samsung') || null);
   let actions = await page.evaluate(() => window.ShoreQA.actions());
-  const platformRow = await page.evaluate(() => document.body.textContent.indexOf('Samsung') < 0);
-  check('Platform group carries no Samsung wording', platformRow);
-  await page.evaluate(() => window.ShoreQA.activate('samsung.inputs'));
+  check('TV settings start with Inputs', actions.filter(a => a.indexOf('settings.group.') === 0)[0] === 'settings.group.inputs', actions);
+  check('Platform group carries no Samsung wording', await page.evaluate(() => document.body.textContent.indexOf('Samsung') < 0));
+  await page.screenshot({ path: out + 'settings.png' });
+  await page.evaluate(() => window.ShoreQA.activate('settings.group.inputs'));
   await page.waitForTimeout(50);
   actions = await page.evaluate(() => window.ShoreQA.actions());
   check('Inputs lists each input and one rename entry', ['input.1', 'input.2', 'input.3', 'inputs.names'].every(a => actions.indexOf(a) >= 0) && !actions.some(a => a.indexOf('rename.') === 0), actions);
   await page.screenshot({ path: out + 'settings-inputs.png' });
   check('Rename inputs opens its own screen', !!(await page.evaluate(() => window.ShoreQA.activate('inputs.names'))));
   actions = await page.evaluate(() => window.ShoreQA.actions());
-  check('Input names lists one rename action per input', ['rename.1', 'rename.2', 'rename.3'].every(a => actions.indexOf(a) >= 0), actions);
+  check('Input names lists rename and icon per input', ['rename.1', 'rename.2', 'rename.3', 'icon.1', 'icon.2', 'icon.3'].every(a => actions.indexOf(a) >= 0), actions);
+  check('Icon rows name the current icon', /Console/.test(await page.evaluate(() => document.querySelector('#appearanceRows').textContent)));
   await page.screenshot({ path: out + 'settings-names.png' });
 
   await page.evaluate(() => window.ShoreQA.activate('rename.2'));
@@ -103,6 +128,40 @@ try {
   check('Rename saves the new HDMI name for Home', record && record.name === 'Apple TV Box', s.appRecords);
   actions = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
   check('Input names shows the new name', /Apple TV Box/.test(actions), actions);
+  await page.evaluate(() => window.ShoreQA.activate('icon.2'));
+  await page.waitForTimeout(50);
+  s = await state();
+  check('OK on an icon row saves the next icon', (await calls()).some(c => c[0] === 'setIcon' && c[1] === 'com.tcl.tvinput/.HdmiService/HW3' && c[2] === 'pc') &&
+    s.appRecords.some(r => r.id === 'hdmi.2' && r.brand === 'pc'), [await calls(), s.appRecords]);
+  check('Icon row shows the new icon', /Computer/.test(await page.evaluate(() => document.querySelector('#appearanceRows').textContent)));
+  await page.screenshot({ path: out + 'settings-names.png' });
+
+  await page.evaluate(() => window.ShoreQA.nav('back', 'back'));
+  await page.evaluate(() => window.ShoreQA.activate('settings.group.samsung'));
+  actions = await page.evaluate(() => window.ShoreQA.actions());
+  check('TV group offers remote buttons and hides a missing Google TV Home', actions.indexOf('samsung.remote') >= 0 && actions.indexOf('samsung.home') < 0, actions);
+  await page.evaluate(() => window.ShoreQA.activate('samsung.remote'));
+  actions = await page.evaluate(() => window.ShoreQA.actions());
+  check('Remote buttons lists Netflix, Prime Video, YouTube and Settings', ['learn.netflix', 'learn.primevideo', 'learn.youtube', 'learn.settings'].every(a => actions.indexOf(a) >= 0), actions);
+  await page.evaluate(() => window.ShoreQA.activate('learn.netflix'));
+  await page.waitForTimeout(100);
+  const remoteText = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
+  check('Learning a button records it', (await calls()).some(c => c[0] === 'learnKey' && c[1] === 'netflix') && /PROG_RED|Prog red|assigned/i.test(remoteText), remoteText);
+  await page.screenshot({ path: out + 'settings-remote.png' });
+  await page.evaluate(() => window.ShoreQA.nav('back', 'back', 'back'));
+  await page.waitForTimeout(50);
+  s = await state();
+  check('Back returns to Home', s.view === 'home', s.view);
+  s = await page.evaluate(() => window.ShoreQA.nav('back'));
+  check('Back on Home stays on Home when Google TV Home is off', s.view === 'home' && !(await page.evaluate(() => !document.querySelector('#sheet') || !document.querySelector('#sheet').hidden ? false : false)), s.view);
+  s = await page.evaluate(() => { window.CleanFrameRemote.openSettings(); return window.ShoreQA.state(); });
+  check('Remote Settings button opens CleanFrame settings', s.view === 'settings', s.view);
+  await page.evaluate(() => window.ShoreQA.activate('settings.group.background'));
+  await page.evaluate(() => window.ShoreQA.activate('background.wallpaper'));
+  await page.waitForTimeout(100);
+  const walls = await page.evaluate(() => [document.querySelectorAll('.wallpaper-rows > *').length, (document.querySelector('.wallpaper-count') || {}).textContent]);
+  check('Wallpaper picker offers only the six chosen photos', /of 6/.test(walls[1] || ''), walls);
+  await page.screenshot({ path: out + 'wallpapers.png' });
 
   await page.evaluate(() => window.ShoreQA.nav('back', 'back', 'back', 'back'));
   await page.waitForTimeout(50);
@@ -117,7 +176,7 @@ try {
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.ShoreQA && window.ShoreQA.ready(), null, { timeout: 15000 });
   s = await state();
-  check('Restart keeps the renamed input and HDMI mark', s.appRecords.some(r => r.id === 'hdmi.2' && r.name === 'Apple TV Box' && r.brand === 'hdmi'), s.appRecords);
+  check('Restart keeps the renamed input and HDMI mark', s.appRecords.some(r => r.id === 'hdmi.2' && r.name === 'Apple TV Box' && r.brand === 'pc'), s.appRecords);
   await page.screenshot({ path: out + 'home-renamed.png' });
 
   for (const viewport of [{ width: 1280, height: 720 }]) {
@@ -136,7 +195,7 @@ try {
   await fresh.waitForFunction(() => window.ShoreQA && window.ShoreQA.ready(), null, { timeout: 15000 });
   s = await fresh.evaluate(() => window.ShoreQA.state());
   check('First start shows installed apps and connected HDMI inputs', JSON.stringify(s.home) === JSON.stringify(['netflix', 'youtube', 'hdmi.1', 'hdmi.2']), s.home);
-  check('First start saves HDMI names for the next start', s.appRecords.some(r => r.id === 'hdmi.1' && r.name === 'PlayStation' && r.brand === 'hdmi'), s.appRecords);
+  check('First start saves HDMI names for the next start', s.appRecords.some(r => r.id === 'hdmi.1' && r.name === 'PlayStation' && r.brand === 'console'), s.appRecords);
   await fresh.screenshot({ path: out + 'home-first-start.png' });
   check('First start has no page errors', freshErrors.length === 0, freshErrors);
 

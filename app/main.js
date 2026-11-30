@@ -349,6 +349,11 @@
       if (!a || !safeId(a.id) || !safeId(a.appId) || typeof a.name !== 'string' || !a.name.trim() || app(a.id)) return;
       APPS.push({ id: a.id, appId: a.appId, name: a.name.slice(0, 160), brand: BRANDS.indexOf(a.brand) >= 0 ? a.brand : '', mark: BRANDS.indexOf(a.brand) >= 0, icon: safeIcon(a.icon) });
     });
+    // Saved HDMI tiles take their current icon from the TV, so a changed icon shows from the first frame.
+    if (FrameDevice.defaultHome && records.some(function (r) { return r && /^hdmi\.\d+$/.test(r.id); })) FrameDevice.defaultHome().forEach(function (a) {
+      var x = a && /^hdmi\.\d+$/.test(a.id) ? app(a.id) : null;
+      if (x && BRANDS.indexOf(a.brand) >= 0) { x.brand = a.brand; x.mark = true; }
+    });
     (Array.isArray(s.home) ? s.home : Array.isArray(s.dock) ? s.dock : []).forEach(function (id) {
       if (!safeId(id) || h.indexOf(id) >= 0 || h.length >= CAP) return;
       if (!app(id) && id.indexOf('.') > 0) APPS.push({ id: id, appId: id, name: id.split('.').pop(), mark: false });
@@ -1552,7 +1557,7 @@
         + command({ action: 'settings.retry', label: 'Try again' }, '<span>Try again</span>', 'setting-retry');
     }
     setHTML(appearanceStatus, status);
-    hint = selected.disabled ? '' : selected.action === 'settings.back' ? 'Return to ' + backLabel(t) : selected.action === 'settings.retry' ? 'Retry this change' : selected.axis ? 'Apply selected setting' : selected.action === 'background.wallpaper' ? 'Choose a wallpaper' : selected.action === 'background.rotation' ? 'Choose a rotation interval' : selected.action === 'inputs.names' ? 'Choose an input to rename' : selected.action.indexOf('rename.') === 0 ? 'Type a new name' : 'Open on the TV';
+    hint = selected.disabled ? '' : selected.action === 'settings.back' ? 'Return to ' + backLabel(t) : selected.action === 'settings.retry' ? 'Retry this change' : selected.axis ? 'Apply selected setting' : selected.action === 'background.wallpaper' ? 'Choose a wallpaper' : selected.action === 'background.rotation' ? 'Choose a rotation interval' : selected.action === 'inputs.names' ? (TV ? 'Rename inputs or change their icons' : 'Choose an input to rename') : selected.action.indexOf('rename.') === 0 ? 'Type a new name' : selected.action.indexOf('icon.') === 0 ? 'Show the next icon' : selected.action.indexOf('learn.') === 0 ? 'Press OK, then the button on the remote' : selected.action === 'samsung.remote' ? 'Teach CleanFrame the app buttons' : 'Open on the TV';
     setHTML(appearanceDesc, hint ? '<span class="remote-key">OK</span><span>' + esc(hint) + '</span>' : '');
   }
   function renderWallpaper(t) {
