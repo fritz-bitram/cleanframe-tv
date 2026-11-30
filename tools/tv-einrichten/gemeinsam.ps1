@@ -277,105 +277,118 @@ function Undo-CleanFrameHome {
   Write-Host '  Google TV Home ist wiederhergestellt.' -ForegroundColor Yellow
 }
 
-# Registers CleanFrame as Home. Must run AFTER the other Home apps are switched off: Android binds
-# the choice to the set of Home apps that exists at that moment.
-function Set-HomePreference {
-  Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $script:App | Out-Null
-  Invoke-Adb shell cmd package set-home-activity --user 0 "$($script:App)/.MainActivity" | Out-Null
-  Start-Sleep -Seconds 1
-  return Get-SystemHome
+
+# True if the TV has an address on a wired (non-Wi-Fi) network interface.
+function Test-Ethernet {
+  $addr = Invoke-Adb shell "ip -4 -o addr show 2>/dev/null | grep -v -E ' (lo|wlan[0-9]*|p2p[0-9a-z-]*) '"
+  return ($addr -match 'inet \d+\.\d+\.\d+\.\d+')
 }
 
-# The Google setup app also owns Wi-Fi profiles it created during TV setup. Switching it off is
-# only safe when the TV's Wi-Fi profile was not created by it (or the TV is on a cable).
-function Test-SetupAppSafe {
-  $status = Invoke-Adb shell cmd wifi status
-  if ($status -match 'Wifi is (disabled|not connected)') { Write-Host '  Fernseher nutzt kein WLAN (Kabel), Einrichtungs-App kann aus.'; return $true }
-  if ($status -notmatch 'connected to') { Write-Host '  WLAN-Status nicht lesbar, Einrichtungs-App bleibt an.' -ForegroundColor Yellow; return $false }
-  # WLAN profiles carry their creator as cname=...; if that field cannot be read at all, stay safe.
-  $total = Invoke-Adb shell "dumpsys wifi | grep -c 'cname='"
+# True if Wi-Fi profiles on the TV were created by the Google setup app (switching it off may drop them).
+function Test-SetupOwnsWifi {
   $owned = Invoke-Adb shell "dumpsys wifi | grep -c 'cname=$($script:SetupApp)'"
-  if ($total -notmatch '^\d+$' -or [int]$total -eq 0 -or $owned -notmatch '^\d+$') {
-    Write-Host '  WLAN-Besitzer nicht sicher lesbar, Einrichtungs-App bleibt an.' -ForegroundColor Yellow
-    return $false
-  }
-  if ([int]$owned -gt 0) {
-    Write-Host '  Dein WLAN-Profil stammt aus der Google-TV-Einrichtung. Damit das WLAN nicht verloren geht, bleibt sie vorerst an.' -ForegroundColor Yellow
-    Write-Host '  Einmalig nötig: Fernseher > Einstellungen > Netzwerk & Internet > dein WLAN > "Entfernen", WLAN neu verbinden, dann TV-einrichten.bat erneut starten.' -ForegroundColor Yellow
-    return $false
-  }
-  Write-Host '  WLAN-Profil gehört nicht zur Einrichtungs-App, sie kann aus.'
-  return $true
+  return (-not ($owned -match '^\d+$') -or [int]$owned -gt 0)
 }
 
-# Makes CleanFrame the TV's real Home. Google TV's Home (and if needed the Google setup app with its
-# recovery Home) is switched off, not deleted. Verified with Android's own Home lookup and a Home
-# key press; on any failure everything is restored automatically.
+# Runs ON THE TV, detached from adb, so a dropped Wi-Fi (and with it the PC link) cannot stop it
+# half-way. It switches Google TV Home and the setup app off, makes CleanFrame Home, checks Android's
+# own Home lookup and rolls everything back by itself if CleanFrame is not the result.
+$script:DeviceHomeScript = @'
+#!/system/bin/sh
+OLD_ROLE="$1"
+APP=app.cleanframe.tv
+OUT=/data/local/tmp/cf-home.result
+echo "start" > $OUT
+pm disable-user --user 0 com.google.android.apps.tv.launcherx >> $OUT 2>&1
+pm disable-user --user 0 com.google.android.tungsten.setupwraith >> $OUT 2>&1
+sleep 2
+cmd role add-role-holder --user 0 android.app.role.HOME $APP >> $OUT 2>&1
+cmd package set-home-activity --user 0 $APP/.MainActivity >> $OUT 2>&1
+sleep 2
+HOME_NOW=$(cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -n 1)
+echo "home=$HOME_NOW" >> $OUT
+case "$HOME_NOW" in
+  $APP/*)
+    input keyevent KEYCODE_HOME
+    echo "result=ok" >> $OUT ;;
+  *)
+    pm enable com.google.android.apps.tv.launcherx >> $OUT 2>&1
+    pm enable com.google.android.tungsten.setupwraith >> $OUT 2>&1
+    [ -n "$OLD_ROLE" ] && cmd role add-role-holder --user 0 android.app.role.HOME "$OLD_ROLE" >> $OUT 2>&1
+    input keyevent KEYCODE_HOME
+    echo "result=rollback" >> $OUT ;;
+esac
+'@
+
+# Makes CleanFrame the TV's real Home (Google TV Home and the Google setup app with its recovery
+# Home are switched off, not deleted). Returns $true (verified), $false (rolled back) or $null
+# (the PC lost the TV because Wi-Fi went away; the TV checked and, if needed, rolled back itself).
 function Set-CleanFrameHome {
   Step 'CleanFrame als einziger Startbildschirm'
-  $candidates = @((Invoke-Adb shell cmd package query-activities --components -a android.intent.action.MAIN -c android.intent.category.HOME) -split "`r?`n" |
-    ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+/\S+$' })
-  Write-Host ('  Startbildschirme im System: ' + ($candidates -join ', '))
   $oldRole = ((Invoke-Adb shell cmd role get-role-holders --user 0 android.app.role.HOME) -split '[;\s]+' | Where-Object { $_ -and $_ -ne $script:App } | Select-Object -First 1)
   if ($oldRole) { Remember ('rolle|android.app.role.HOME|' + $oldRole) }
-  $script:HomeUndo = @{ OldRole = $oldRole; Packages = @() }
+  Remember ('paket|' + $script:GoogleHome)
+  Remember ('paket|' + $script:SetupApp)
+  $script:HomeUndo = @{ OldRole = $oldRole; Packages = @($script:GoogleHome, $script:SetupApp) }
 
-  # 1. Google TV Home off.
-  $o = Invoke-Adb shell pm disable-user --user 0 $script:GoogleHome
-  if ($o -notmatch 'disabled-user') { Write-Host ('  Google TV Home ließ sich nicht abschalten: ' + $o) -ForegroundColor Yellow; return $false }
-  Remember ('paket|' + $script:GoogleHome); $script:HomeUndo.Packages += $script:GoogleHome
-  Write-Host '  Google TV Home ist abgeschaltet.'
-
-  # 2. CleanFrame as Home, registered after the change.
-  $systemHome = Set-HomePreference
-  Write-Host ('  System-Startbildschirm: ' + $systemHome)
-
-  # 3. If Google's recovery Home still wins, switch the setup app off (its entry alone is protected).
-  if ($systemHome -notmatch '^app\.cleanframe\.tv/' -and $systemHome -like "$($script:SetupApp)/*") {
-    if (Test-SetupAppSafe) {
-      $o = Invoke-Adb shell pm disable-user --user 0 $script:SetupApp
-      if ($o -match 'disabled-user') {
-        Remember ('paket|' + $script:SetupApp); $script:HomeUndo.Packages += $script:SetupApp
-        Write-Host '  Google-TV-Einrichtung (mit ihrem Ersatz-Startbildschirm) ist abgeschaltet.'
-        $systemHome = Set-HomePreference
-        Write-Host ('  System-Startbildschirm: ' + $systemHome)
-      } else { Write-Host ('  Einrichtungs-App ließ sich nicht abschalten: ' + $o) -ForegroundColor Yellow }
+  if (Test-SetupOwnsWifi) {
+    Write-Host '  Hinweis: WLAN-Profile stammen aus der Google-TV-Einrichtung. Das WLAN kann danach getrennt werden.' -ForegroundColor Yellow
+    Write-Host '  Deshalb muss das LAN-Kabel stecken, damit der Fernseher online bleibt.'
+    $tries = 0
+    while (-not (Test-Ethernet)) {
+      $tries++
+      Write-Host '  Keine Kabelverbindung erkannt. Bitte LAN-Kabel am Fernseher einstecken (WLAN anlassen).' -ForegroundColor Yellow
+      if ($tries -ge 2 -and (Ask-YesNo 'Zeigt der Fernseher unter Einstellungen > Netzwerk und Internet eine verbundene Ethernet-/Kabelverbindung?' $false)) { break }
+      if (-not (Ask-YesNo 'Kabel steckt jetzt – erneut prüfen?' $true)) { Write-Host '  Abgebrochen, nichts geändert.'; $script:HomeUndo = $null; return $false }
+      Start-Sleep -Seconds 5
     }
+    Write-Host '  Kabelverbindung vorhanden.' -ForegroundColor Green
   }
 
-  # 4. Verify: Android's own Home lookup (used at every restart) and a real Home key press.
-  Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
-  Start-Sleep -Seconds 4
+  # Hand the switch over to the TV itself.
+  $local = Join-Path $env:TEMP 'cf-home.sh'
+  [IO.File]::WriteAllText($local, ($script:DeviceHomeScript -replace "`r`n", "`n"), (New-Object Text.UTF8Encoding $false))
+  Invoke-Adb push $local /data/local/tmp/cf-home.sh | Out-Null
+  Invoke-Adb shell rm -f /data/local/tmp/cf-home.result | Out-Null
+  # setsid detaches it from the adb session; without it, nohup alone keeps it running on a dropped link.
+  $detach = if ((Invoke-Adb shell 'command -v setsid') -match 'setsid') { 'setsid nohup' } else { 'nohup' }
+  Invoke-Adb shell "$detach sh /data/local/tmp/cf-home.sh '$oldRole' > /dev/null 2>&1 < /dev/null &" | Out-Null
+  Write-Host '  Umstellung läuft auf dem Fernseher ...'
+
+  $result = ''
+  for ($i = 0; $i -lt 10 -and $result -notmatch 'result='; $i++) {
+    Start-Sleep -Seconds 2
+    $result = Invoke-Adb shell cat /data/local/tmp/cf-home.result
+  }
+  if ($result -notmatch 'result=' -and (Invoke-Adb shell echo verbunden) -match '^verbunden$') {
+    # Still connected but no result: the switch did not run through. Put everything back to be safe.
+    Write-Host ('  Umstellung auf dem Fernseher nicht abgeschlossen: ' + $result) -ForegroundColor Yellow
+    Undo-CleanFrameHome
+    Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
+    return $false
+  }
+  if ($result -notmatch 'result=') {
+    Write-Host ''
+    Write-Host '  Die Verbindung zum PC ist abgerissen (das WLAN wurde getrennt). Das ist eingeplant:' -ForegroundColor Yellow
+    Write-Host '  Der Fernseher hat die Umstellung selbst geprüft und bei einem Fehler selbst zurückgestellt.'
+    Write-Host '  Am Fernseher die Home-Taste drücken: Erscheint CleanFrame, ist alles fertig.'
+    Write-Host '  Dann einmal neu starten (Ein/Aus-Taste lange drücken > Neu starten).'
+    return $null
+  }
+  Write-Host ('  ' + (($result -split "`r?`n" | Where-Object { $_ -match '^(home|result)=' }) -join ', '))
+  if ($result -match 'result=rollback') {
+    Write-Host '  CleanFrame wurde nicht Startbildschirm. Der Fernseher hat Google TV selbst wiederhergestellt.' -ForegroundColor Yellow
+    return $false
+  }
+  Start-Sleep -Seconds 3
   $front = Get-Front
-  Write-Host ('  Vorne nach Home-Taste: ' + $front)
-  if ($systemHome -match '^app\.cleanframe\.tv/' -and $front -match 'app\.cleanframe\.tv') {
+  Write-Host ('  Vorne: ' + $front)
+  if ($front -match 'app\.cleanframe\.tv') {
     Write-Host '  Geprüft: CleanFrame ist der Startbildschirm des Systems.' -ForegroundColor Green
     return $true
   }
-  Write-Host '  Prüfung fehlgeschlagen. Stelle Google TV Home automatisch wieder her ...' -ForegroundColor Yellow
+  Write-Host '  CleanFrame ist nicht vorne. Stelle Google TV wieder her ...' -ForegroundColor Yellow
   Undo-CleanFrameHome
   Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
   return $false
-}
-
-# LAN mode: wireless debugging only works over Wi-Fi. While still on Wi-Fi, switch adb to the
-# classic port 5555 (works on cable too, until the next restart), then move the TV to the cable.
-function Switch-ToLan {
-  Step 'Umstieg auf LAN-Kabel'
-  Invoke-Adb tcpip 5555 | Out-Null
-  Start-Sleep -Seconds 3
-  Write-Host 'Jetzt am Fernseher:'
-  Write-Host '  1. LAN-Kabel einstecken.'
-  Write-Host '  2. Einstellungen > Netzwerk und Internet > WLAN AUSschalten.'
-  Write-Host '  3. Dort die IP-Adresse der Kabelverbindung ablesen (z. B. 192.168.178.70).'
-  while ($true) {
-    $ip = (Read-Host 'IP-Adresse der Kabelverbindung').Trim()
-    $out = (& $script:Adb connect ($ip + ':5555') 2>&1 | Out-String).Trim()
-    Write-Host $out
-    if ($out -match 'connected to') { $script:Serial = $ip + ':5555'; break }
-    Write-Host 'Nicht erreichbar. IP prüfen (Kabel steckt, WLAN aus?) und erneut eingeben.' -ForegroundColor Yellow
-  }
-  $wifi = Invoke-Adb shell cmd wifi status
-  if ($wifi -notmatch 'Wifi is (disabled|not connected)') { throw 'Das WLAN ist noch verbunden. Bitte am Fernseher ausschalten und TV-einrichten-LAN.bat erneut starten.' }
-  Write-Host '  Verbunden über Kabel, WLAN ist aus.' -ForegroundColor Green
 }

@@ -2,15 +2,15 @@
 
 Ein Doppelklick erledigt drei Dinge: **CleanFrame installieren**, **Werbung und Ballast abschalten** und **CleanFrame als Startbildschirm** einrichten. Nichts wird gelöscht. `Rueckgaengig.bat` nimmt alles zurück.
 
-## Anleitung (Windows-PC im selben WLAN wie der Fernseher)
+## Anleitung (Windows-PC im selben Netz wie der Fernseher)
 
-1. **Am Fernseher:** Einstellungen → System → Entwickleroptionen → **Kabelloses Debugging** einschalten. Beim allerersten Mal vorher unter System → Info 7× auf „Android TV-Betriebssystem-Build“ klicken.
-2. **Am PC:** **`TV-einrichten.bat`** doppelklicken und alle Fragen mit **Enter** bestätigen.
-3. Fragt der Fernseher etwas (z. B. ob die App installiert werden darf): **Zulassen**.
-4. Das Skript schaltet den Google-TV-Startbildschirm ab und **prüft sofort selbst**, ob CleanFrame der Startbildschirm ist, auch für den nächsten Neustart. Klappt das nicht, stellt es Google TV automatisch wieder her.
-5. Danach startet der Fernseher neu. Es erscheint CleanFrame.
+1. **Am Fernseher:** **LAN-Kabel einstecken** und das **WLAN eingeschaltet lassen**: Der PC spricht über WLAN mit dem Fernseher.
+2. **Am Fernseher:** Einstellungen → System → Entwickleroptionen → **Kabelloses Debugging** einschalten.
+3. **Am PC:** **`TV-einrichten.bat`** doppelklicken und alle Fragen mit **Enter** bestätigen.
+4. Die Umstellung auf CleanFrame läuft direkt auf dem Fernseher: Google TV Home und die Google-TV-Einrichtung werden abgeschaltet, CleanFrame wird Startbildschirm, der Fernseher prüft das selbst und stellt bei einem Fehler sofort alles zurück.
+5. Reißt danach die Verbindung zum PC ab (das WLAN gehörte zur Google-TV-Einrichtung), ist das eingeplant: Am Fernseher Home drücken – es erscheint CleanFrame. Dann einmal neu starten (Ein/Aus lange drücken → Neu starten).
 
-**Nachprüfen (optional):** Kabelloses Debugging wieder einschalten (CleanFrame → Settings → TV → TV settings → System → Entwickleroptionen) und **`Pruefen.bat`** starten. Ein Protokoll und Bildschirmfotos landen in diesem Ordner.
+Das LAN-Kabel bleibt danach dran. Willst du später doch WLAN: in den Einstellungen neu verbinden – das neue Profil gehört dann nicht mehr zur Einrichtung.
 
 ## CleanFrame bedienen
 
@@ -27,6 +27,6 @@ Ein Doppelklick erledigt drei Dinge: **CleanFrame installieren**, **Werbung und 
 
 **Gut zu wissen:** Der Google-TV-Startbildschirm ist abgeschaltet, nicht gelöscht. Die Netflix-/YouTube-Tasten der Fernbedienung können dadurch ausfallen; die Apps öffnest du dann über CleanFrame. „Google TV Home“ in CleanFrame meldet, dass er abgeschaltet ist. `Rueckgaengig.bat` stellt alles wieder her.
 
-**Technik:** Google TV Home wird abgeschaltet und CleanFrame als Startbildschirm des Systems eingetragen. Springt danach Googles Ersatz-Startbildschirm der Einrichtungs-App ein, wird auch diese abgeschaltet – aber nur, wenn dein WLAN-Profil nicht zu ihr gehört (sonst sagt das Skript, wie du das WLAN einmal neu verbindest). Nach dem Neustart prüft das Skript selbst und stellt Google TV bei einem Fehlschlag automatisch wieder her. Ein Bedienungshilfe-Dienst dient nur noch als Ausweichlösung, weil TCL ihn bei jedem Neustart abschaltet.
+**Technik:** Google TV Home und die Google-TV-Einrichtung (sie hat einen eigenen Ersatz-Startbildschirm) werden abgeschaltet, nicht gelöscht, und CleanFrame als Startbildschirm des Systems eingetragen. Das erledigt ein kleines Skript direkt auf dem Fernseher, damit ein Abbruch der WLAN-Verbindung es nicht unterbrechen kann; es prüft Androids eigene Startbildschirm-Auswahl und stellt bei einem Fehler alles selbst zurück. `Rueckgaengig.bat` schaltet alles wieder ein (dafür muss der PC den Fernseher erreichen, also WLAN verbunden).
 
 Paketliste: `pakete.txt`. Quellen sind getestete C7K-Listen von tvdebloat.com (UK, Brasilien) sowie techpp.app. Jeder Lauf schreibt ein Protokoll in diesen Ordner.

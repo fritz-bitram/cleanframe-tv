@@ -4,5 +4,5 @@ if not exist "%~dp0einrichten.ps1" (
   pause
   exit /b 1
 )
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0einrichten.ps1" -Lan
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0einrichten.ps1"
 if errorlevel 1 pause
