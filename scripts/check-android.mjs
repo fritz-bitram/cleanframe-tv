@@ -139,6 +139,22 @@ try {
   check('First start saves HDMI names for the next start', s.appRecords.some(r => r.id === 'hdmi.1' && r.name === 'PlayStation' && r.brand === 'hdmi'), s.appRecords);
   await fresh.screenshot({ path: out + 'home-first-start.png' });
   check('First start has no page errors', freshErrors.length === 0, freshErrors);
+
+  // Google TV renders apps at 960x540 CSS pixels (density 2) in WebView's mobile layout, where
+  // innerWidth grows to the 1920px stage. The stage must still shrink to fit the screen.
+  for (const tv of [{ width: 960, height: 540, scale: 2 }, { width: 1280, height: 720, scale: 1.5 }]) {
+    const ctx = await preview.browser.newContext({ viewport: { width: tv.width, height: tv.height }, deviceScaleFactor: tv.scale, isMobile: true });
+    const mobile = await ctx.newPage();
+    await mobile.addInitScript(fakeBridge);
+    await mobile.goto(preview.baseURL + '/home/', { waitUntil: 'load' });
+    await mobile.waitForFunction(() => window.ShoreQA && window.ShoreQA.ready(), null, { timeout: 15000 });
+    const box = await mobile.evaluate(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.left), y: Math.round(r.top) }; });
+    check('TV WebView ' + tv.width + 'x' + tv.height + ' shows the whole stage', box.w === tv.width && box.h === tv.height && box.x === 0 && box.y === 0, box);
+    const dockVisible = await mobile.evaluate(() => { const r = document.querySelector('#track .tile').getBoundingClientRect(); return r.bottom <= document.documentElement.clientHeight && r.right <= document.documentElement.clientWidth; });
+    check('TV WebView ' + tv.width + 'x' + tv.height + ' keeps the dock on screen', dockVisible);
+    await mobile.screenshot({ path: out + 'tv-webview-' + tv.width + '.png' });
+    await ctx.close();
+  }
 } finally {
   await preview.close();
 }

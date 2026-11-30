@@ -14,7 +14,7 @@ try {
     Step 'Prüfen: Öffnet die Home-Taste CleanFrame?'
     $ok = Test-HomeKey
     if (-not $ok) { Write-Host '  Schalte den Startbildschirm-Dienst erneut ein ...'; $ok = Enable-HomeGuard }
-    Show-HomeState
+    Show-HomeState 'pruefen'
     if ($ok) { Write-Host ''; Write-Host 'Alles in Ordnung.' -ForegroundColor Green }
     else { Write-Host ''; Write-Host 'Noch nicht gelöst. Sag Claude Bescheid, das Protokoll liegt in diesem Ordner.' -ForegroundColor Yellow }
     return
@@ -54,16 +54,20 @@ try {
   if ($Probelauf) { Write-Host 'Probelauf beendet.'; return }
   Invoke-Adb shell am start -n "$($script:App)/.MainActivity" | Out-Null
   Write-Host 'CleanFrame wurde auf dem Fernseher geöffnet.'
+  Start-Sleep -Seconds 4
+  Save-Screenshot 'cleanframe'
   if (-not (Ask-YesNo 'Siehst du CleanFrame (Foto, Uhr, App-Kacheln)?' $true)) {
     Write-Host 'Dann bleibt der Google-TV-Startbildschirm.' -ForegroundColor Yellow
   } elseif (Ask-YesNo 'Soll die Home-Taste künftig CleanFrame öffnen?' $true) {
-    Enable-HomeGuard | Out-Null
+    $guard = Enable-HomeGuard
+    Show-HomeState 'vor-neustart'
+    if ($guard -and (Ask-YesNo 'Jetzt den Neustart-Test machen? (Fernseher startet neu, das Skript prüft danach selbst; ca. 3 Minuten)' $true)) {
+      Test-AfterRestart | Out-Null
+    }
   }
-  Show-HomeState
 
   Step 'Fertig'
-  Write-Host 'Nach dem Neustart: Erscheint nicht CleanFrame, Pruefen.bat starten. Rückgängig jederzeit mit Rueckgaengig.bat.'
-  if (Ask-YesNo 'Fernseher jetzt neu starten (empfohlen)?' $true) { Invoke-Adb reboot | Out-Null }
+  Write-Host 'Rückgängig jederzeit mit Rueckgaengig.bat. Später prüfen: Pruefen.bat.'
 } catch {
   Write-Host ('FEHLER: ' + $_.Exception.Message) -ForegroundColor Red
   Write-Host 'Schick Claude bitte die Protokolldatei aus diesem Ordner.'

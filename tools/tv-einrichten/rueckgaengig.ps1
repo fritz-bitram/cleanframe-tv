@@ -21,6 +21,9 @@ try {
     $out = Invoke-Adb shell pm enable $p
     if ($out -match 'enabled') { Write-Host ('  an: ' + $p) -ForegroundColor Green } else { Write-Host ('  ' + $p + ' -> ' + $out) -ForegroundColor Yellow }
   }
+  foreach ($l in ($lines | Where-Object { $_ -like 'recht|*' } | Select-Object -Unique)) {
+    $p = $l.Split('|'); Invoke-Adb shell pm revoke $p[1] $p[2] | Out-Null
+  }
   foreach ($k in $global.Keys) { Invoke-Adb shell settings put global $k $global[$k] | Out-Null }
   foreach ($k in $secure.Keys) {
     $v = $secure[$k]

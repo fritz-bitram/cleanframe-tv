@@ -44,6 +44,7 @@ class MainActivity : Activity() {
                 allowContentAccess = false
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 mediaPlaybackRequiresUserGesture = true
+                textZoom = 100 // the TV's font-size setting must not resize the 1920x1080 layout
             }
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         HomeGuard.bypass = false
+        HomeGuard.ensureEnabled(this)
         web.onResume()
         web.requestFocus()
     }

@@ -1846,10 +1846,13 @@
     after();
   }
   function fit() {
-    var scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    /* Android WebView (mobile layout) widens innerWidth to the 1920px stage itself, so the
+       stage would never shrink. clientWidth/clientHeight always report the real screen. */
+    var root = document.documentElement, w = root.clientWidth || window.innerWidth, h = root.clientHeight || window.innerHeight,
+      scale = Math.min(w / 1920, h / 1080);
     stage.style.transform = 'scale(' + scale + ')';
-    stage.style.left = ((window.innerWidth - 1920 * scale) / 2) + 'px';
-    stage.style.top = ((window.innerHeight - 1080 * scale) / 2) + 'px';
+    stage.style.left = ((w - 1920 * scale) / 2) + 'px';
+    stage.style.top = ((h - 1080 * scale) / 2) + 'px';
   }
   function renderedAction(el) {
     return el.getClientRects().length > 0 && window.getComputedStyle(el).visibility !== 'hidden';

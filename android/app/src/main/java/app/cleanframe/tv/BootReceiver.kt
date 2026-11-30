@@ -3,17 +3,18 @@ package app.cleanframe.tv
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 
-/** Second chance after a restart: opens CleanFrame once boot has finished (works while HomeGuard is on). */
+/** After a restart: make sure HomeGuard is still on, then try to open CleanFrame once. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        GuardLog.write(context, "Neustart fertig")
+        HomeGuard.ensureEnabled(context)
         try {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            Log.i(HomeGuard.TAG, "opened CleanFrame (boot completed)")
+            GuardLog.write(context, "CleanFrame geöffnet (Neustart fertig)")
         } catch (e: Exception) {
-            Log.w(HomeGuard.TAG, "boot launch refused", e)
+            GuardLog.write(context, "Start nach Neustart abgelehnt: ${e.javaClass.simpleName}")
         }
     }
 }
