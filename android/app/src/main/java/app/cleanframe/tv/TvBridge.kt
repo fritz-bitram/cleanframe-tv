@@ -32,6 +32,7 @@ class TvBridge(
 ) {
     private val pm get() = activity.packageManager
     private val names = activity.getSharedPreferences("input-names", Context.MODE_PRIVATE)
+    private val icons = activity.getSharedPreferences("input-icons", Context.MODE_PRIVATE)
 
     @JavascriptInterface
     fun apps(): String = guard {
@@ -66,6 +67,7 @@ class TvBridge(
                 .put("id", info.id)
                 .put("label", info.loadLabel(activity).toString())
                 .put("name", nameFor(info) ?: "")
+                .put("icon", icons.getString(info.id, "") ?: "")
                 .put("connected", tim.getInputState(info.id) != TvInputManager.INPUT_STATE_DISCONNECTED))
         }
         out.toString()
@@ -94,6 +96,50 @@ class TvBridge(
         val info = hdmiPorts(tim).firstOrNull { it.id == inputId }
             ?: return@guard error("This HDMI input is no longer available.")
         activity.runOnUiThread { showRename(reply, info, req.optString("current", fallback), fallback) }
+        ok()
+    }
+
+    @JavascriptInterface
+    fun setIcon(request: String): String = guard {
+        val req = JSONObject(request)
+        val icon = req.getString("icon")
+        if (icon !in INPUT_ICONS) return@guard error("Unknown icon.")
+        val tim = inputManager() ?: return@guard error("This TV does not report its inputs.")
+        val info = hdmiPorts(tim).firstOrNull { it.id == req.getString("input") }
+            ?: return@guard error("This HDMI input is no longer available.")
+        icons.edit().putString(info.id, icon).apply()
+        ok()
+    }
+
+    /** Whether Google TV's own Home can still be opened (the setup script may have switched it off). */
+    @JavascriptInterface
+    fun homeAvailable(): String = guard {
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(GOOGLE_TV_HOME)
+        JSONObject().put("available", launcherActivities(null, home).isNotEmpty()).toString()
+    }
+
+    @JavascriptInterface
+    fun remoteKeys(): String = guard {
+        val out = JSONObject()
+        RemoteKeys.assigned(activity).forEach { (target, key) -> out.put(target, key) }
+        out.toString()
+    }
+
+    /** Learns the next remote button for a target; answers through CleanFrameAndroidReply. */
+    @JavascriptInterface
+    fun learnKey(request: String): String = guard {
+        val req = JSONObject(request)
+        val reply = req.getString("reply")
+        val target = req.getString("target")
+        if (!REPLY.matches(reply) || target !in RemoteKeys.TARGETS) return@guard error("Invalid request.")
+        HomeGuard.ensureEnabled(activity)
+        val helper = HomeGuard.instance
+            ?: return@guard error("The remote helper is not running yet. Wait a moment and try again.")
+        helper.learn(target) { problem ->
+            val json = if (problem == null) JSONObject().put("ok", true) else JSONObject().put("error", problem)
+            runJs("window.CleanFrameAndroidReply&&window.CleanFrameAndroidReply(" +
+                JSONObject.quote(reply) + "," + JSONObject.quote(json.toString()) + ")")
+        }
         ok()
     }
 
@@ -204,6 +250,7 @@ class TvBridge(
         const val GOOGLE_TV_HOME = "com.google.android.apps.tv.launcherx"
         const val ICON_PX = 160
         const val MAX_NAME = 40
+        val INPUT_ICONS = setOf("console", "handheld", "hdmi", "pc")
         val PACKAGE = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
         val REPLY = Regex("^r[0-9]{1,9}$")
     }

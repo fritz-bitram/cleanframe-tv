@@ -163,6 +163,21 @@
       return { value: data };
     }
     function later(done, err, value) { setTimeout(function () { done(err, value); }, 0); }
+    var ICONS = ['console', 'handheld', 'hdmi', 'pc'];
+    /* Without a chosen icon, the input's name suggests one ("Ps5" -> console, "Switch" -> handheld). */
+    function guessIcon(name) {
+      if (/\b(ps ?[2-5]|playstation|xbox|console|konsole)\b/i.test(name)) return 'console';
+      if (/\b(switch|steam ?deck|handheld|nintendo)\b/i.test(name)) return 'handheld';
+      if (/\b(pc|computer|laptop|mac|rechner)\b/i.test(name)) return 'pc';
+      return 'hdmi';
+    }
+    function ask(name, payload, done) {
+      var id = 'r' + (++replyN), res;
+      replies[id] = done;
+      payload.reply = id;
+      res = call(name, JSON.stringify(payload));
+      if (res.error) { delete replies[id]; later(done, res.error); }
+    }
     function readInputs() {
       var res = call('inputs'), list = [], used = {};
       if (res.error) return res;
@@ -172,8 +187,9 @@
         n = match ? Number(match[1]) : index + 1;
         while (used[n]) n++;
         used[n] = true;
-        list.push({ number: n, inputId: raw.id, label: label || 'HDMI ' + n,
-          name: (typeof raw.name === 'string' && raw.name.replace(/^\s+|\s+$/g, '')) || label || 'HDMI ' + n,
+        var name = (typeof raw.name === 'string' && raw.name.replace(/^\s+|\s+$/g, '')) || label || 'HDMI ' + n;
+        list.push({ number: n, inputId: raw.id, label: label || 'HDMI ' + n, name: name,
+          icon: ICONS.indexOf(raw.icon) >= 0 ? raw.icon : guessIcon(name),
           connected: raw.connected !== false, active: !!raw.active });
       });
       list.sort(function (a, b) { return a.number - b.number; });
@@ -207,7 +223,7 @@
       });
       inputs = readInputs();
       if (!inputs.error) inputs.value.forEach(function (input) {
-        result.push({ appId: 'hdmi.' + input.number, name: input.name, brand: 'hdmi', icon: '' });
+        result.push({ appId: 'hdmi.' + input.number, name: input.name, brand: input.icon, icon: '' });
       });
       later(done, null, result);
     }
@@ -220,10 +236,19 @@
       });
       inputs = readInputs();
       if (!inputs.error) inputs.value.forEach(function (input) {
-        if (input.connected) list.push({ id: 'hdmi.' + input.number, appId: 'hdmi.' + input.number, name: input.name, brand: 'hdmi' });
+        if (input.connected) list.push({ id: 'hdmi.' + input.number, appId: 'hdmi.' + input.number, name: input.name, brand: input.icon });
       });
       return list;
     }
+    function setSourceIcon(port, icon, done) {
+      var input = inputFor(port), res;
+      if (input.error) { later(done, input.error); return; }
+      if (ICONS.indexOf(icon) < 0) { later(done, { message: 'Unknown icon.' }); return; }
+      res = call('setIcon', JSON.stringify({ input: input.value.inputId, icon: icon }));
+      later(done, res.error || null);
+    }
+    function remoteKeys() { var res = call('remoteKeys'); return res.error || !res.value ? {} : res.value; }
+    function learnKey(target, done) { ask('learnKey', { target: target }, done); }
     function renameSource(port, done) {
       var input = inputFor(port), id;
       if (input.error) { later(done, input.error); return; }
@@ -246,7 +271,11 @@
       launchApp: launchAppA, art: null, home: simple('openHome'), settings: simple('openSettings'), apps: appsA,
       sources: function (done) { var res = readInputs(); later(done, res.error || null, res.error ? undefined : res.value); },
       setSource: setSourceA, cancelSource: function () {}, renameSource: renameSource, defaultHome: defaultHome,
-      platform: { id: 'android', name: 'TV', home: 'Google TV Home', homeLine: 'Open the Google TV Home screen', summary: 'Home, inputs and TV settings' }
+      setSourceIcon: setSourceIcon, remoteKeys: remoteKeys, learnKey: learnKey,
+      platform: { id: 'android', name: 'TV', home: 'Google TV Home', homeLine: 'Open the Google TV Home screen', summary: 'TV settings and remote buttons',
+        /* The owner's own photos plus three of the bundled ones. */
+        wallpapers: ['glacier', 'mossfield', 'blossom', 'alpine', 'summit', 'valley'],
+        homeAvailable: function () { var res = call('homeAvailable'); return !res.error && !!(res.value && res.value.available); } }
     };
   }
   window.FrameDevice = window.CleanFrameAndroid ? androidDevice(window.CleanFrameAndroid) : tizenDevice;

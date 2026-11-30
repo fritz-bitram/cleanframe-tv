@@ -633,3 +633,11 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .l-list .quiet-utils.is-text .u-content>*+*{margin-left:0;margin-right:0}
 .quiet-utils.is-text .u-content>*+*{margin-left:0}
 .l-list .quiet-utils.is-text .u .u-content>*+*{margin-right:0}
+
+/* Google TV build (stage class p-android): larger clock, calmer dock labels, dock nearer the
+   bottom edge. zoom keeps the measured clock-digit cells and font shifts proportional. */
+.p-android .caption .clock{zoom:1.6}
+.p-android .dock-action{top:1004px}
+.p-android .dock-action.has-local-status{top:996px}
+.p-android .tile .label{line-height:40px;letter-spacing:-.4px}
+.p-android.l-dock .app-focus-name{font-size:30px;line-height:40px}

@@ -2,6 +2,7 @@ package app.cleanframe.tv
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
@@ -61,8 +62,24 @@ class MainActivity : Activity() {
         web.requestFocus()
     }
 
+    /** The remote helper asks for CleanFrame's settings (Settings button pressed on Home). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getStringExtra(EXTRA_OPEN) == "settings") openSettings()
+    }
+
+    private fun openSettings() {
+        web.evaluateJavascript("window.CleanFrameRemote&&window.CleanFrameRemote.openSettings()", null)
+    }
+
     /** Android delivers Back to the activity, not the page. Forward it as CleanFrame's Back key. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // Settings/Menu reach CleanFrame directly when the remote helper is off.
+        if (event.keyCode == KeyEvent.KEYCODE_SETTINGS || event.keyCode == KeyEvent.KEYCODE_MENU) {
+            if (event.action == KeyEvent.ACTION_UP) openSettings()
+            return true
+        }
         if (event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE) {
             val type = when (event.action) {
                 KeyEvent.ACTION_DOWN -> "keydown"
@@ -101,5 +118,6 @@ class MainActivity : Activity() {
 
     companion object {
         const val ORIGIN_HOST = WebViewAssetLoader.DEFAULT_DOMAIN
+        const val EXTRA_OPEN = "open"
     }
 }

@@ -27,6 +27,12 @@
   var PRIMARY = PRIMARY_APPS.map(function (a) { return a.id; }), APPS = PRIMARY_APPS.slice(), ALPHA = [];
   var WALLS = window.CleanFrameWallpapers || [{ id: 'misty', name: 'Misty coast', tone: 'light', ut: { tr: 'mist', br: 'mist' }, frostVeil: .20 }];
   var ADAPTIVE_INK = window.CleanFrameAdaptiveInk || {};
+  (function () {
+    var only = window.FrameDevice && FrameDevice.platform && FrameDevice.platform.wallpapers, kept;
+    if (!only || !only.length) return;
+    kept = only.map(function (id) { for (var i = 0; i < WALLS.length; i++) if (WALLS[i].id === id) return WALLS[i]; return null; }).filter(Boolean);
+    if (kept.length) WALLS = kept;
+  }());
   WALLS.forEach(function (w) { w.ut = w.ut || { tr: 'light', br: 'light' }; w.frostVeil = w.frostVeil || .12; });
   var MODES = [
     { id: 'fixed', name: 'Fixed', min: 0 }, { id: 'open', name: 'Each time Home opens', min: 0 },
@@ -50,7 +56,12 @@
   var UTIL = { art: ['Art Mode', 'art'], apps: ['All apps', 'apps'], arrange: ['Arrange', 'arrange'], settings: ['Settings', 'settings'] };
   /* Platform wording comes from the device adapter; Samsung remains the default. */
   var PLATFORM = FrameDevice.platform || { name: 'Samsung', home: 'Samsung Home', homeLine: 'Open Samsung’s Home screen', summary: 'Home and TV settings' };
-  var BRANDS = ['hbomax', 'spotify', 'tubi', 'hdmi'];
+  var BRANDS = ['hbomax', 'spotify', 'tubi', 'hdmi', 'console', 'handheld', 'pc'];
+  /* Google TV build: own sizing (larger clock, smaller dock labels, dock nearer the bottom edge)
+     and TV menus. The Samsung layout and its checks are unchanged. */
+  var TV = PLATFORM.id === 'android';
+  var INPUT_ICONS = ['console', 'handheld', 'hdmi', 'pc'], ICON_NAMES = { console: 'Console', handheld: 'Handheld', hdmi: 'HDMI', pc: 'Computer' };
+  var REMOTE_TARGETS = [['netflix', 'Netflix button'], ['primevideo', 'Prime Video button'], ['youtube', 'YouTube button'], ['settings', 'Settings button']];
   var MSG = {
     leave: { title: 'Leave Home?', line: 'Open ' + PLATFORM.home + '?', note: '', actions: [['stay', 'Stay'], ['samsung', PLATFORM.home]] }
   };
@@ -159,7 +170,7 @@
       opsz: serif ? role === 'display' ? 72 : role === 'clock' ? 48 : role === 'ui' && (!size || size === 28) ? 28 : 36 : 0 };
   }
   function measureFace(id, faces) {
-    var result = { roles: {}, digits: [], digitCell: 0 }, roles = { display: [88, 76, 56], clock: [48], primary: [30, 32, 34, 36, 40], ui: [28, 30, 48] };
+    var result = { roles: {}, digits: [], digitCell: 0 }, roles = { display: [88, 76, 56], clock: [48], primary: [28, 30, 32, 34, 36, 40], ui: [28, 30, 48] };
     var face = id === 'newsreader' ? faces[0][0] : null, original = face ? face.variationSettings : '', r, widths, min, max;
     Object.keys(roles).forEach(function (role) {
       result.roles[role] = {};
@@ -271,8 +282,10 @@
     if (fontMetrics[id] && !fontMetrics[id].fallback) widthCache[key] = width;
     return width;
   }
-  function dockLabelSize(id) { return S.c.apps === 'text' ? (textWidth(app(id).name, 40, 600, -.8, 'primary') > 264 ? 34 : 40) : textWidth(app(id).name, 36, 500, -.8, 'primary') > 280 ? 32 : 36; }
-  function reducedDockLabel(id) { return S.c.apps !== 'icons' && dockLabelSize(id) === (S.c.apps === 'text' ? 34 : 32); }
+  function dockLabelSize(id) {
+    if (TV) return S.c.apps === 'text' ? (textWidth(app(id).name, 34, 600, -.8, 'primary') > 264 ? 30 : 34) : textWidth(app(id).name, 30, 500, -.6, 'primary') > 272 ? 28 : 30;
+    return S.c.apps === 'text' ? (textWidth(app(id).name, 40, 600, -.8, 'primary') > 264 ? 34 : 40) : textWidth(app(id).name, 36, 500, -.8, 'primary') > 280 ? 32 : 36; }
+  function reducedDockLabel(id) { return S.c.apps !== 'icons' && dockLabelSize(id) === (S.c.apps === 'text' ? (TV ? 30 : 34) : (TV ? 28 : 32)); }
   function actionWidth(text) { return clamp(Math.ceil(textWidth(text, 30, 500, -.3) + 40), 288, 400); }
   function photoLabel(id, compact) {
     var text = app(id).name, size = compact ? 56 : 88, limit = compact ? 640 : 992, width = textWidth(text, size, 600, -1.8, 'display');
@@ -518,6 +531,7 @@
     var action = S.detailFocus[group] || (axis ? 'choice.' + axis + '.' + S.c[axis] : group === 'rotation' ? 'rotation.' + S.c.mode : 'samsung.home');
     push({ id: 'appearance', group: group, f: { action: action } });
   }
+  function leaveHome() { if (TV && PLATFORM.homeAvailable && !PLATFORM.homeAvailable()) return; openMessage('leave'); }
   function openMessage(key) { push({ id: 'message', msg: key, f: { b: 0 } }); }
   function openApps() {
     var e = { id: 'apps', mode: 'browse', top: 0, f: { zone: 'grid', i: Math.max(0, ALPHA.indexOf(S.appsFocus)), h: 0 } };
@@ -555,7 +569,7 @@
       }
       f.zone = 'apps';
       if (k === x.out) { f.zone = 'util'; f.u = clamp(S.lastUtil, 0, U.length - 1); }
-      else if (k === 'back') openMessage('leave');
+      else if (k === 'back') leaveHome();
       else if (!h.length) { if (k === 'ok') addAppsRoute(); }
       else if (k === x.prev && i > 0) setSel(h[i - 1]);
       else if (k === x.next && i < h.length - 1) setSel(h[i + 1]);
@@ -584,7 +598,7 @@
     if (k === 'up' && i > 0) setSel(h[i - 1]);
     else if (k === 'right') { f.zone = 'util'; f.u = clamp(S.lastUtil, 0, U.length - 1); }
     else if (k === 'down' && i < h.length - 1) setSel(h[i + 1]);
-    else if (k === 'back') openMessage('leave');
+    else if (k === 'back') leaveHome();
     else if (k === 'ok') { if (h.length) launch(S.sel); else addAppsRoute(); }
   }
 
@@ -825,6 +839,13 @@
   function mode() { for (var i = 0; i < MODES.length; i++) if (MODES[i].id === S.c.mode) return MODES[i]; return MODES[0]; }
   function settingsRows() {
     var n = S.c.home.length;
+    if (TV) return [{ id: 'inputs', label: 'Inputs', value: 'HDMI, names and icons' },
+      { id: 'editor', label: 'Apps on Home', value: n + (n === 1 ? ' app' : ' apps') },
+      { id: 'background', label: 'Background', value: S.c.bg === 'photo' ? wall(S.c.wall).name : VALUE_NAMES[S.c.bg] },
+      { id: 'layout', label: 'Layout', value: VALUE_NAMES[S.c.layout] },
+      { id: 'typography', label: 'Typography', value: FONTS[S.c.font].name },
+      { id: 'focus', label: 'Focus', value: VALUE_NAMES[S.c.focus] + (materialApplies() ? ', ' + VALUE_NAMES[S.c.material] : '') },
+      { id: 'samsung', label: PLATFORM.name, value: PLATFORM.summary }];
     return [{ id: 'background', label: 'Background', value: S.c.bg === 'photo' ? wall(S.c.wall).name : VALUE_NAMES[S.c.bg] },
       { id: 'layout', label: 'Layout', value: VALUE_NAMES[S.c.layout] },
       { id: 'typography', label: 'Typography', value: FONTS[S.c.font].name },
@@ -848,9 +869,10 @@
   };
   function settingsOk(id) {
     if (id === 'editor') openEditor('settings');
+    else if (id === 'inputs') openInputs();
     else openAppearance(id);
   }
-  var DETAIL_NAMES = { background: 'Background', layout: 'Layout', typography: 'Typography', focus: 'Focus', rotation: 'Rotation', samsung: PLATFORM.name, inputs: 'Inputs', names: 'Input names' };
+  var DETAIL_NAMES = { background: 'Background', layout: 'Layout', typography: 'Typography', focus: 'Focus', rotation: 'Rotation', samsung: PLATFORM.name, inputs: 'Inputs', names: TV ? 'Names and icons' : 'Input names', remote: 'Remote buttons' };
   function choice(axis, value, disabled) {
     return { action: axis === 'mode' ? 'rotation.' + value : 'choice.' + axis + '.' + value, axis: axis, value: value, disabled: !!disabled,
       label: axis === 'font' ? FONTS[value].name : axis === 'mode' ? MODES.filter(function (m) { return m.id === value; })[0].name : value === 'both' ? 'Both' : VALUE_NAMES[value] };
@@ -862,7 +884,16 @@
       return { action: 'input.' + input.number, label: input.name, description: input.active ? 'Active' : input.connected ? 'Connected' : 'Disconnected — may be asleep' };
     }) : [{ action: 'inputs.retry', label: t.loading ? 'Loading inputs…' : 'Try again', disabled: t.loading }],
       reason: t.inputError || (!t.loading && !t.inputs.length ? 'No HDMI inputs were reported by this TV.' : '') }].concat(FrameDevice.renameSource && t.inputs.length ? [{ id: 'names', title: '',
-      items: [{ action: 'inputs.names', label: 'Rename inputs', description: 'Names shown on Home and in All apps' }] }] : []);
+      items: [{ action: 'inputs.names', label: TV ? 'Names and icons' : 'Rename inputs', description: TV ? 'Rename inputs and choose their icons' : 'Names shown on Home and in All apps' }] }] : []);
+    if (t.group === 'names' && FrameDevice.setSourceIcon) return t.inputs.map(function (input) {
+      return { id: 'input-' + input.number, title: '', horizontal: true, items: [
+        { action: 'rename.' + input.number, label: input.name, description: 'Rename' + (input.name === input.label ? '' : ' (' + input.label + ')') },
+        { action: 'icon.' + input.number, label: ICON_NAMES[input.icon] || 'HDMI', description: 'Icon – OK changes it' }] };
+    }).concat(t.inputError ? [{ id: 'names-error', title: '', items: [], reason: t.inputError }] : []);
+    if (t.group === 'remote') return [{ id: 'remote', title: '', items: REMOTE_TARGETS.map(function (pair) {
+      var key = t.keys && t.keys[pair[0]];
+      return { action: 'learn.' + pair[0], label: pair[1], description: t.learning === pair[0] ? 'Press that button on the remote now…' : key ? 'Assigned – OK to change' : 'Not assigned – OK, then press the button' };
+    }), reason: t.remoteError || (t.learning ? '' : 'The Settings button opens these settings while CleanFrame is on screen.') }];
     if (t.group === 'names') return [{ id: 'names', title: '', items: t.inputs.map(function (input) {
       return { action: 'rename.' + input.number, label: input.name, description: input.name === input.label ? 'Rename ' + input.label : input.label };
     }), reason: t.inputError || '' }];
@@ -884,13 +915,17 @@
     ];
     if (t.group === 'rotation') return [{ id: 'mode', title: '', items: options('mode', MODES.map(function (m) { return m.id; }), flat),
       reason: flat ? 'Choose Photo in Background to use rotation.' : 'Timed changes pause while Settings or another panel is open.' }];
+    if (TV) return [{ id: 'samsung', title: '', items: [
+      { action: 'samsung.settings', label: 'TV settings', description: 'Picture, sound and network settings' },
+      { action: 'samsung.remote', label: 'Remote buttons', description: 'Netflix, Prime Video, YouTube and Settings' }
+    ].concat(PLATFORM.homeAvailable && PLATFORM.homeAvailable() ? [{ action: 'samsung.home', label: PLATFORM.home, description: PLATFORM.homeLine }] : []) }];
     return [{ id: 'samsung', title: '', items: [
       { action: 'samsung.home', label: PLATFORM.home, description: PLATFORM.homeLine },
       { action: 'samsung.settings', label: 'TV settings', description: 'Picture, sound and network settings' },
       { action: 'samsung.inputs', label: 'Inputs', description: FrameDevice.renameSource ? 'Choose or rename an HDMI input' : 'Choose an HDMI input' }
     ] }];
   }
-  function backLabel(t) { return t.group === 'rotation' ? 'Background' : t.group === 'inputs' ? PLATFORM.name : t.group === 'names' ? 'Inputs' : 'Settings'; }
+  function backLabel(t) { return t.group === 'rotation' ? 'Background' : t.group === 'inputs' ? (TV ? 'Settings' : PLATFORM.name) : t.group === 'names' ? 'Inputs' : t.group === 'remote' ? PLATFORM.name : 'Settings'; }
   function detailRows(t) {
     var rows = [[{ action: 'settings.back', label: backLabel(t) }]];
     detailSections(t).forEach(function (section) {
@@ -944,6 +979,45 @@
       render();
     });
   }
+  function changeInputIcon(t, number) {
+    var input = null, icon;
+    if (busy) return;
+    t.inputs.some(function (i) { if (i.number === number) { input = i; return true; } return false; });
+    if (!input) return;
+    icon = INPUT_ICONS[(INPUT_ICONS.indexOf(input.icon) + 1) % INPUT_ICONS.length];
+    busy = true;
+    FrameDevice.setSourceIcon(number, icon, function (err) {
+      var a = app('hdmi.' + number);
+      busy = false;
+      if (err) { message('Input icon', err.message || 'The icon could not be saved.', err.detail || ''); render(); return; }
+      S.stack.forEach(function (e) { (e.inputs || []).forEach(function (i) { if (i.number === number) i.icon = icon; }); });
+      if (a) {
+        a.brand = icon; a.mark = true;
+        if (onHome(a.id) || S.c.recent.indexOf(a.id) >= 0) write(next(S.c.home.slice(), S.c.recent.slice()), 'Input icon');
+      }
+      catalog.revision++;
+      render();
+    });
+  }
+  function openRemote() {
+    openAppearance('remote'); var t = top(); t.keys = FrameDevice.remoteKeys ? FrameDevice.remoteKeys() : {}; t.learning = ''; t.remoteError = '';
+  }
+  function learnRemoteKey(t, target) {
+    if (busy || !FrameDevice.learnKey) return;
+    busy = true; t.learning = target; t.remoteError = ''; render();
+    FrameDevice.learnKey(target, function (err) {
+      busy = false; t.learning = '';
+      if (err) t.remoteError = err.message || 'No button was recorded.';
+      t.keys = FrameDevice.remoteKeys ? FrameDevice.remoteKeys() : {};
+      render();
+    });
+  }
+  window.CleanFrameRemote = {
+    /* Called by the Google TV shell when the remote's Settings button is pressed on Home. */
+    openSettings: function () {
+      if (top().id === 'home' && !busy) { openSettings(); after(); }
+    }
+  };
   function openInputs() {
     openAppearance('inputs'); var t = top(); t.inputs = []; loadInputs(t);
   }
@@ -963,6 +1037,9 @@
     else if (item.action === 'samsung.home') perform(PLATFORM.home, FrameDevice.home);
     else if (item.action === 'samsung.settings') perform('TV settings', FrameDevice.settings);
     else if (item.action === 'samsung.inputs') openInputs();
+    else if (item.action === 'samsung.remote') openRemote();
+    else if (item.action.indexOf('icon.') === 0) changeInputIcon(t, Number(item.action.slice(5)));
+    else if (item.action.indexOf('learn.') === 0) learnRemoteKey(t, item.action.slice(6));
     else if (item.action === 'inputs.retry') loadInputs(t);
     else if (item.action === 'inputs.names') { openAppearance('names'); top().inputs = t.inputs.slice(); }
     else if (item.action.indexOf('rename.') === 0) renameInput(t, Number(item.action.slice(7)));
@@ -1074,7 +1151,7 @@
   function render() {
     var t = top(), sheet = !!V[t.id].sheet, shown = wall(S.shown ? S.shown.wall : S.c.wall), palette = ADAPTIVE_INK[shown.id];
     var adaptive = applyAdaptiveInk(palette), tr = adaptive && palette.tr ? palette.tr.pol : shown.ut.tr, br = adaptive && palette.br ? palette.br.pol : shown.ut.br;
-    stage.className = 'stage bg-' + S.c.bg + ' l-' + S.c.layout + ' v-' + S.variant + ' m-' + (materialApplies() ? S.c.material : 'none') + ' f-' + S.c.focus + ' a-' + S.c.apps + ' u-' + S.c.controls + ' g-' + S.geom + ' tone-' + shown.tone + ' tr-' + tr + ' br-' + br + wallClasses(shown) + inkRungClasses(palette, adaptive) + ' at-' + t.id + ' font-' + homeFont() + (homeFont() !== 'manrope' ? ' font-custom' : '') + (S.fontSwitch ? ' is-font-switch' : '') + (adaptive ? ' has-adaptive-ink adaptive-tl-' + palette.tl.pol : '') + (!adaptive && shown.clockInk ? ' has-clock-ink' : '') + (!adaptive && shown.dockClockInk ? ' has-dock-clock-ink' : '') + (registeredMaterial(shown.id) ? ' registered-material' : '') + (sheet ? ' is-sheet' : '') + (S.reflow ? ' is-reflow' : '');
+    stage.className = 'stage bg-' + S.c.bg + ' l-' + S.c.layout + ' v-' + S.variant + ' m-' + (materialApplies() ? S.c.material : 'none') + ' f-' + S.c.focus + ' a-' + S.c.apps + ' u-' + S.c.controls + ' g-' + S.geom + ' tone-' + shown.tone + ' tr-' + tr + ' br-' + br + wallClasses(shown) + inkRungClasses(palette, adaptive) + ' at-' + t.id + ' font-' + homeFont() + (homeFont() !== 'manrope' ? ' font-custom' : '') + (S.fontSwitch ? ' is-font-switch' : '') + (adaptive ? ' has-adaptive-ink adaptive-tl-' + palette.tl.pol : '') + (!adaptive && shown.clockInk ? ' has-clock-ink' : '') + (!adaptive && shown.dockClockInk ? ' has-dock-clock-ink' : '') + (registeredMaterial(shown.id) ? ' registered-material' : '') + (TV ? ' p-android' : '') + (sheet ? ' is-sheet' : '') + (S.reflow ? ' is-reflow' : '');
     if (!adaptive && shown.clockInk) stage.style.setProperty('--clock-ink', shown.clockInk);
     else stage.style.removeProperty('--clock-ink');
     if (!adaptive && shown.dockClockInk) stage.style.setProperty('--dock-clock-ink', shown.dockClockInk);
@@ -1194,15 +1271,16 @@
     var it = hs.items[hs.i], width, x, y, placement;
     if (S.c.apps !== 'icons' || hs.mode !== 'browse' || hs.zone !== 'apps' || !it) { appFocusName.className = 'app-focus-name'; return; }
     appFocusName.textContent = app(it.id).name;
-    width = Math.min(S.c.layout === 'list' ? 1056 : 1640, Math.ceil(textWidth(app(it.id).name, S.c.layout === 'list' ? 40 : 36, 500, -.6, 'primary') + 8));
+    var nameSize = S.c.layout === 'list' ? 40 : TV ? 30 : 36;
+    width = Math.min(S.c.layout === 'list' ? 1056 : 1640, Math.ceil(textWidth(app(it.id).name, nameSize, 500, -.6, 'primary') + 8));
     appFocusName.style.width = width + 'px';
     if (S.c.layout === 'list') {
       x = 280; placement = phFields[photoPlateIndex]._placement;
       y = placement.y + placement.height / 2 - 24;
     } else {
-      x = clamp(dockAnchorCenter - width / 2, 140, 1780 - width); y = 932;
+      x = clamp(dockAnchorCenter - width / 2, 140, 1780 - width); y = TV ? 1000 : 932;
     }
-    appFocusName.style.left = x + 'px'; appFocusName.style.top = (y + fontShift('primary', S.c.layout === 'list' ? 40 : 36)) + 'px';
+    appFocusName.style.left = x + 'px'; appFocusName.style.top = (y + fontShift('primary', nameSize)) + 'px';
     appFocusName.className = 'app-focus-name is-on';
   }
 
@@ -1211,7 +1289,7 @@
     var broad = S.geom === 'broad' && n > 5;
     if (n < 0) { w = 912; shelfW = 880; }
     else if (broad) { w = 1728; shelfW = 1696; }
-    return { x: Math.round((1920 - w) / 2), y: 908 - m.th - 32, h: m.th + 32, w: w, shelf: shelfW, vis: vis, broad: broad, empty: n < 0, tw: m.tw, th: m.th, pitch: m.pitch };
+    return { x: Math.round((1920 - w) / 2), y: (TV ? 984 : 908) - m.th - 32, h: m.th + 32, w: w, shelf: shelfW, vis: vis, broad: broad, empty: n < 0, tw: m.tw, th: m.th, pitch: m.pitch };
   }
   /* Five centred: the window moves one tile when focus passes an edge. Broad: keep a
      148px glimpse of the neighbour, as the current dock does. */
@@ -1236,7 +1314,7 @@
     if (it.kind === 'add') return '<span class="add">' + icon('plus') + '</span><span class="label">' + (full ? 'Home is full' : 'Add app') + '</span>';
     a = app(it.id);
     body = S.c.apps === 'text' ? '' : appMark(a, S.c.apps === 'icons' ? 136 : 120, S.c.apps === 'icons' ? 88 : 72, S.c.apps === 'icons' ? 72 : 58);
-    return body + (S.c.apps === 'icons' ? '' : '<span class="label" style="font-size:' + dockLabelSize(a.id) + 'px;top:' + ((S.c.apps === 'text' ? 28 : 128) + fontShift('primary', dockLabelSize(a.id))) + 'px"><span class="label-ink">' + esc(a.name) + '</span></span>') + '<span class="nudge nudge-l">' + icon('left') + '</span><span class="nudge nudge-r">' + icon('right') + '</span>';
+    return body + (S.c.apps === 'icons' ? '' : '<span class="label" style="font-size:' + dockLabelSize(a.id) + 'px;top:' + ((S.c.apps === 'text' ? (TV ? 32 : 28) : (TV ? 134 : 128)) + fontShift('primary', dockLabelSize(a.id))) + 'px"><span class="label-ink">' + esc(a.name) + '</span></span>') + '<span class="nudge nudge-l">' + icon('left') + '</span><span class="nudge nudge-r">' + icon('right') + '</span>';
   }
   /* A wide label can reach the shelf before its icon. Check the rendered icon box,
      including during the track's 180ms transition, so both disappear together. */
@@ -1279,7 +1357,7 @@
     keyed(track, empty ? [] : items, function (el, it, i) {
       var a = it.id ? app(it.id) : null, left = i * g.pitch, focus = tileFocus && i === anchor, sel = tileSel && i === anchor;
       var lifted = hs.lifted && i === anchor, partial = g.broad && (left - off < -1 || left + g.tw - off > g.shelf + 1);
-      setContent(el, it.kind + '|' + (it.id || '') + '|' + (it.id ? app(it.id).name + '|' + dockLabelSize(it.id) : full) + '|' + S.c.bg + '|' + S.c.apps + '|' + homeFont(), function () { return '<span class="tile-content">' + dockTileHtml(it, full) + '</span>'; });
+      setContent(el, it.kind + '|' + (it.id || '') + '|' + (it.id ? app(it.id).name + '|' + app(it.id).brand + '|' + dockLabelSize(it.id) : full) + '|' + S.c.bg + '|' + S.c.apps + '|' + homeFont(), function () { return '<span class="tile-content">' + dockTileHtml(it, full) + '</span>'; });
       el.className = 'tile k-' + it.kind + (focus ? ' is-focus' : '') + (sel ? ' is-sel' : '') + (lifted ? ' is-lifted' : '') + (partial ? ' is-partial' : '')
         + (a && !a.mark ? ' is-text' : '') + (it.kind === 'add' && full ? ' is-full' : '') + (it.kind === 'app' && S.press === it.id ? ' is-press' : '')
         + (lifted && i === 0 ? ' no-l' : '') + (lifted && i >= ns - 1 ? ' no-r' : '');
@@ -1381,7 +1459,7 @@
     phRows.style.top = (compact ? 72 : 148) + 'px';
     keyed(phRows, items, function (row, it, i) {
       var typography = photoLabel(it.id, compact), focus = rowFocus && i === anchor, lifted = hs.lifted && i === anchor, markImage, body = '';
-      setContent(row, it.id + '|' + app(it.id).name + '|' + typography.size + '|' + S.c.bg + '|' + S.c.apps + '|' + homeFont(), function () {
+      setContent(row, it.id + '|' + app(it.id).name + '|' + app(it.id).brand + '|' + typography.size + '|' + S.c.bg + '|' + S.c.apps + '|' + homeFont(), function () {
         if (S.c.apps !== 'text') body += appMark(app(it.id), S.c.apps === 'icons' ? compact ? 64 : 88 : compact ? 60 : 84, S.c.apps === 'icons' ? compact ? 64 : 88 : compact ? 44 : 64, S.c.apps === 'icons' ? compact ? 52 : 72 : compact ? 42 : 54);
         if (S.c.apps !== 'icons') body += '<span class="ph-name" style="font-size:' + typography.size + 'px;top:' + typography.top + 'px">' + esc(app(it.id).name) + '</span>';
         return '<span class="ph-group">' + body + '</span><span class="ph-move ph-move-up">' + icon('up') + '</span><span class="ph-move ph-move-down">' + icon('down') + '</span>';
@@ -1613,7 +1691,7 @@
 
       keyed(el.home, H.map(function (id) { return { key: id, id: id }; }), function (row, it, i) {
         var a = app(it.id), here = f.zone === 'home' && i === f.i, lifted = !!t.lifted && i === f.i;
-        setContent(row, it.id + '|' + a.name, function () { return '<div class="er-name" role="button"><span class="panel-content"><span class="er-num"></span>' + smallMark(a) + '<span class="er-text">' + esc(a.name) + '</span><span class="er-move">' + icon('updown') + '</span></span></div><div class="er-rm" role="button"><span></span></div>'; });
+        setContent(row, it.id + '|' + a.name + '|' + a.brand, function () { return '<div class="er-name" role="button"><span class="panel-content"><span class="er-num"></span>' + smallMark(a) + '<span class="er-text">' + esc(a.name) + '</span><span class="er-move">' + icon('updown') + '</span></span></div><div class="er-rm" role="button"><span></span></div>'; });
         row.className = 'er' + (here ? ' is-active' : '') + (lifted ? ' is-lifted' : '');
         row.style.transform = 'translate3d(' + (lifted ? 16 : 0) + 'px,' + editorHomeY(i) + 'px,0)';
         row.querySelector('.er-num').textContent = String(i + 1);
@@ -1648,7 +1726,7 @@
         before = before || it.y < t.top; afterRows = afterRows || rowEnd > t.top + ED_VIEW;
         if (it.sep) { setContent(row, 'sep|' + it.sep, function () { return esc(it.sep); }); row.className = 'eo-sep'; return; }
         j = list.indexOf(it.id); focus = f.zone === 'other' && j === f.j; a = app(it.id);
-        setContent(row, it.id + '|' + a.name, function () { return '<span class="panel-content">' + smallMark(a) + '<span class="eo-text">' + esc(a.name) + '</span><span class="eo-verb"></span></span>'; });
+        setContent(row, it.id + '|' + a.name + '|' + a.brand, function () { return '<span class="panel-content">' + smallMark(a) + '<span class="eo-text">' + esc(a.name) + '</span><span class="eo-verb"></span></span>'; });
         setHTML(row.querySelector('.eo-verb'), focus ? '<span class="verb' + (full ? ' is-off' : '') + '">' + (full ? 'Home is full' : 'Add to Home') + '</span>' : '');
         row.className = 'eo' + (focus ? ' is-focus' : '');
         row.setAttribute('role', 'button');

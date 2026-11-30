@@ -12,5 +12,8 @@
   "apps": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
   "settings": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
   "home": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
-  "hdmi": "CleanFrame original utility outline, 24px grid / 1.6px stroke"
+  "hdmi": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
+  "console": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)",
+  "handheld": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)",
+  "pc": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)"
 }

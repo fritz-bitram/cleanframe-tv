@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
 /**
@@ -23,9 +24,11 @@ class HomeGuard : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var lastFront: String? = null
     private var screenOn: BroadcastReceiver? = null
+    private var learning: Pair<String, (String?) -> Unit>? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         prefs(this).edit().putBoolean(KEY_WANTED, true).apply()
         val uptime = SystemClock.elapsedRealtime()
         GuardLog.write(this, "Dienst verbunden, TV läuft seit ${uptime / 1000}s")
@@ -97,10 +100,64 @@ class HomeGuard : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         handler.removeCallbacksAndMessages(null)
         screenOn?.let { try { unregisterReceiver(it) } catch (e: Exception) {} }
         screenOn = null
         super.onDestroy()
+    }
+
+    /**
+     * Remote buttons. Only learned buttons (and the Settings key on CleanFrame) are taken; every
+     * other key passes through untouched. Learning takes the next non-navigation button.
+     */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (RemoteKeys.isReserved(code)) return false
+        learning?.let { pending ->
+            if (event.action == KeyEvent.ACTION_UP) {
+                learning = null
+                handler.removeCallbacksAndMessages(LEARN_TOKEN)
+                RemoteKeys.save(this, code, pending.first)
+                GuardLog.write(this, "Taste gelernt: ${pending.first} = ${KeyEvent.keyCodeToString(code)}")
+                pending.second(null)
+            }
+            return true
+        }
+        val target = RemoteKeys.targetFor(this, code) ?: RemoteKeys.defaultTarget(code) ?: return false
+        // The Settings button opens CleanFrame's settings only while CleanFrame is on screen;
+        // elsewhere (Netflix, HDMI) it keeps opening the TV's own picture and sound settings.
+        if (target == "settings" && lastFront != packageName) return false
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) perform(target)
+        return true
+    }
+
+    private fun perform(target: String) {
+        try {
+            if (target == "settings") {
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(MainActivity.EXTRA_OPEN, "settings"))
+                return
+            }
+            val pkg = RemoteKeys.TARGETS[target] ?: return
+            val intent = packageManager.getLeanbackLaunchIntentForPackage(pkg) ?: packageManager.getLaunchIntentForPackage(pkg)
+            if (intent == null) { GuardLog.write(this, "Taste $target: App nicht installiert"); return }
+            startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            GuardLog.write(this, "Taste $target fehlgeschlagen: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /** Waits up to 15 s for the next button; [done] gets null on success or an error message. */
+    fun learn(target: String, done: (String?) -> Unit) {
+        handler.post {
+            learning?.second?.invoke("Replaced by a new request.")
+            learning = target to done
+            handler.postAtTime({
+                if (learning?.first == target) { learning = null; done("No button was pressed.") }
+            }, LEARN_TOKEN, SystemClock.uptimeMillis() + 15_000)
+        }
     }
 
     override fun onInterrupt() {}
@@ -112,6 +169,11 @@ class HomeGuard : AccessibilityService() {
         private const val MIN_GAP_MS = 800L
         private const val BOOT_WINDOW_MS = 5 * 60 * 1000L
         private var lastLaunch = 0L
+        private const val LEARN_TOKEN = "learn"
+
+        /** The running service, if the TV has it switched on (needed for remote buttons). */
+        @Volatile
+        var instance: HomeGuard? = null
 
         /** True after "Google TV Home" is chosen inside CleanFrame, until CleanFrame is shown again. */
         @Volatile
