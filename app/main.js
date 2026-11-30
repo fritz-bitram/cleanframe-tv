@@ -113,6 +113,15 @@
   function same(a, b) { if (a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function onHome(id) { return S.c.home.indexOf(id) >= 0; }
+  function isInput(id) { return /^hdmi\.\d+$/.test(id); }
+  function syncInputs(list) {
+    list.forEach(function (a) {
+      var x = a && isInput(a.id) ? app(a.id) : null;
+      if (!x) return;
+      if (BRANDS.indexOf(a.brand) >= 0) { x.brand = a.brand; x.mark = true; }
+      if (a.name) x.name = String(a.name).slice(0, 160);
+    });
+  }
   function top() { return S.stack[S.stack.length - 1]; }
   function push(e) { S.stack.push(e); return e; }
   function pop() { if (S.stack.length > 1) S.stack.pop(); }
@@ -349,16 +358,13 @@
       if (!a || !safeId(a.id) || !safeId(a.appId) || typeof a.name !== 'string' || !a.name.trim() || app(a.id)) return;
       APPS.push({ id: a.id, appId: a.appId, name: a.name.slice(0, 160), brand: BRANDS.indexOf(a.brand) >= 0 ? a.brand : '', mark: BRANDS.indexOf(a.brand) >= 0, icon: safeIcon(a.icon) });
     });
-    // Saved HDMI tiles take their current icon from the TV, so a changed icon shows from the first frame.
-    if (FrameDevice.defaultHome && records.some(function (r) { return r && /^hdmi\.\d+$/.test(r.id); })) FrameDevice.defaultHome().forEach(function (a) {
-      var x = a && /^hdmi\.\d+$/.test(a.id) ? app(a.id) : null;
-      if (x && BRANDS.indexOf(a.brand) >= 0) { x.brand = a.brand; x.mark = true; }
-    });
     (Array.isArray(s.home) ? s.home : Array.isArray(s.dock) ? s.dock : []).forEach(function (id) {
       if (!safeId(id) || h.indexOf(id) >= 0 || h.length >= CAP) return;
       if (!app(id) && id.indexOf('.') > 0) APPS.push({ id: id, appId: id, name: id.split('.').pop(), mark: false });
       if (app(id)) h.push(id);
     });
+    // Saved HDMI tiles take their name and icon from the TV, so changes show from the first frame.
+    if (TV && h.some(isInput) && FrameDevice.defaultHome) syncInputs(FrameDevice.defaultHome());
     // First start on Android: only apps that are installed, then the connected HDMI inputs.
     if (!h.length && FrameDevice.defaultHome) FrameDevice.defaultHome().forEach(function (a) {
       if (!a || !safeId(a.id) || !safeId(a.appId) || h.indexOf(a.id) >= 0 || h.length >= CAP) return;
@@ -885,6 +891,11 @@
   function detailSections(t) {
     var flat = S.c.bg !== 'photo', inactive = !materialApplies();
     function options(axis, values, disabled) { return values.map(function (value) { return choice(axis, value, disabled); }); }
+    if (t.group === 'inputs' && TV) return [{ id: 'inputs', title: '', items: t.inputs.length ? t.inputs.map(function (input) {
+      return { action: 'input.' + input.number, label: input.name, mark: input.icon,
+        description: (input.name === input.label ? '' : input.label + ' · ') + (input.active ? 'Active' : input.connected ? 'Connected' : 'Not connected') };
+    }) : [{ action: 'inputs.retry', label: t.loading ? 'Loading inputs…' : 'Try again', disabled: t.loading }],
+      reason: t.inputError || (!t.loading && !t.inputs.length ? 'No HDMI inputs were reported by this TV.' : 'OK on an input: switch to it, rename it or choose its icon.') }];
     if (t.group === 'inputs') return [{ id: 'inputs', title: '', items: t.inputs.length ? t.inputs.map(function (input) {
       return { action: 'input.' + input.number, label: input.name, description: input.active ? 'Active' : input.connected ? 'Connected' : 'Disconnected — may be asleep' };
     }) : [{ action: 'inputs.retry', label: t.loading ? 'Loading inputs…' : 'Try again', disabled: t.loading }],
@@ -964,7 +975,10 @@
     t.loading = true; t.inputError = null;
     FrameDevice.sources(function (err, list) {
       if (top() !== t) return;
-      t.loading = false; t.inputs = list || []; t.inputError = err ? err.message : null; after();
+      t.loading = false; t.inputs = list || []; t.inputError = err ? err.message : null;
+      if (t.f.action === 'settings.back' && t.inputs.length) t.f.action = 'input.' + t.inputs[0].number;
+      if (TV) syncInputs(t.inputs.map(function (i) { return { id: 'hdmi.' + i.number, name: i.name, brand: i.icon }; }));
+      after();
     });
   }
   function renameInput(t, number) {
@@ -985,11 +999,12 @@
     });
   }
   function changeInputIcon(t, number) {
-    var input = null, icon;
-    if (busy) return;
+    var input = null;
     t.inputs.some(function (i) { if (i.number === number) { input = i; return true; } return false; });
-    if (!input) return;
-    icon = INPUT_ICONS[(INPUT_ICONS.indexOf(input.icon) + 1) % INPUT_ICONS.length];
+    if (input) setInputIcon(number, INPUT_ICONS[(INPUT_ICONS.indexOf(input.icon) + 1) % INPUT_ICONS.length]);
+  }
+  function setInputIcon(number, icon) {
+    if (busy) return;
     busy = true;
     FrameDevice.setSourceIcon(number, icon, function (err) {
       var a = app('hdmi.' + number);
@@ -1018,9 +1033,139 @@
     });
   }
   window.CleanFrameRemote = {
+    /* Called by the Google TV shell when OK is held. Apps and inputs get their menu; elsewhere it is a normal OK. */
+    longPress: function () {
+      var t = top(), id = null;
+      if (busy) return;
+      if (t.id === 'home' && t.f.zone === 'apps' && ensureSel() >= 0) id = S.sel;
+      else if (t.id === 'apps' && t.f.zone === 'grid') id = appsItems()[t.f.i];
+      if (id && openAppMenu(id, t.id)) { after(); return; }
+      press('ok');
+    },
     /* Called by the Google TV shell when the remote's Settings button is pressed on Home. */
     openSettings: function () {
       if (top().id === 'home' && !busy) { openSettings(); after(); }
+    }
+  };
+  /* ---------- App menu: hold OK on an app or input (Google TV) ---------- */
+  function inputNumber(id) { return Number(id.split('.')[1]); }
+  function openAppMenu(id, origin) {
+    var a = app(id);
+    if (!a) return false;
+    push({ id: 'menu', app: id, origin: origin, f: { id: 'open', c: Math.max(0, INPUT_ICONS.indexOf(a.brand)) }, note: '', state: isInput(id) || !FrameDevice.appState ? null : FrameDevice.appState(a.appId) });
+    return true;
+  }
+  function openInputMenu(t, number) {
+    var id = 'hdmi.' + number, input = null;
+    t.inputs.some(function (i) { if (i.number === number) { input = i; return true; } return false; });
+    if (!input) return;
+    if (!app(id)) APPS.push({ id: id, appId: id, name: input.name, brand: input.icon, mark: true, icon: '' });
+    syncInputs([{ id: id, name: input.name, brand: input.icon }]);
+    openAppMenu(id, 'inputs');
+  }
+  function closeMenu() {
+    pop();
+    if (top().group === 'inputs') loadInputs(top());
+  }
+  function menuItems(t) {
+    var id = t.app, a = app(id), input = isInput(id), h = S.c.home, at = h.indexOf(id), list = S.c.layout === 'list', st = t.state, items = [];
+    items.push({ id: 'open', label: input ? 'Switch to this input' : 'Open' });
+    if (input && FrameDevice.renameSource) items.push({ id: 'rename', label: 'Rename', value: a.name });
+    if (input && FrameDevice.setSourceIcon) items.push({ id: 'icon', label: 'Icon', icons: true });
+    if (at > 0) items.push({ id: 'earlier', label: list ? 'Move up' : 'Move left' });
+    if (at >= 0 && at < h.length - 1) items.push({ id: 'later', label: list ? 'Move down' : 'Move right' });
+    if (at >= 0) items.push({ id: 'remove', label: 'Remove from Home', value: h.length <= 1 ? 'Home keeps at least one app' : '', disabled: h.length <= 1 });
+    else items.push({ id: 'add', label: 'Add to Home', value: h.length >= CAP ? 'Home is full (' + CAP + ' apps)' : '', disabled: h.length >= CAP });
+    if (st && st.installed && FrameDevice.appInfo) items.push({ id: 'info', label: 'App info', value: st.removable ? 'Storage, permissions, force stop' : 'Came with the TV – turn it off here' });
+    if (st && st.installed && st.removable && FrameDevice.uninstall) items.push({ id: 'uninstall', label: 'Uninstall', value: 'Removes ' + a.name + ' from the TV', danger: true });
+    return items;
+  }
+  function menuEnabled(t) { return menuItems(t).filter(function (m) { return !m.disabled; }); }
+  function menuSummary(t) {
+    var id = t.app, a = app(id), at = S.c.home.indexOf(id), parts = [];
+    if (isInput(id)) parts.push('HDMI ' + inputNumber(id));
+    parts.push(at >= 0 ? 'On Home · ' + (at + 1) + ' of ' + S.c.home.length : 'Not on Home');
+    return parts.join(' · ') || a.name;
+  }
+  function menuOk(t, item) {
+    var id = t.app, a = app(id), h, at, before;
+    t.note = '';
+    if (item.id === 'open') { closeMenu(); launch(id); }
+    else if (item.id === 'rename') renameInputApp(t, inputNumber(id));
+    else if (item.id === 'icon') { if (INPUT_ICONS[t.f.c] !== a.brand) setInputIcon(inputNumber(id), INPUT_ICONS[t.f.c]); }
+    else if (item.id === 'earlier' || item.id === 'later') {
+      h = S.c.home.slice(); at = h.indexOf(id); before = snap();
+      h.splice(at, 1); h.splice(at + (item.id === 'earlier' ? -1 : 1), 0, id);
+      if (homeMove(h, id, before)) setSel(id);
+    } else if (item.id === 'remove') {
+      if (homeRemove(id)) { S.note = ''; if (t.origin === 'home') closeMenu(); else t.f.id = 'add'; }
+    } else if (item.id === 'add') { if (homeAdd(id)) { S.note = ''; t.f.id = 'remove'; } }
+    else if (item.id === 'info') perform('App info', function (done) { FrameDevice.appInfo(a.appId, done); });
+    else if (item.id === 'uninstall') uninstallApp(t, id);
+  }
+  function renameInputApp(t, number) {
+    if (busy) return;
+    busy = true;
+    FrameDevice.renameSource(number, function (err, name) {
+      var a = app('hdmi.' + number);
+      busy = false;
+      if (err) { if (!err.cancelled) t.note = err.message || 'The name could not be saved.'; render(); return; }
+      if (a && name) {
+        a.name = String(name).slice(0, 160);
+        if (onHome(a.id) || S.c.recent.indexOf(a.id) >= 0) write(next(S.c.home.slice(), S.c.recent.slice()), 'Input name');
+      }
+      catalog.revision++;
+      render();
+    });
+  }
+  function uninstallApp(t, id) {
+    var a = app(id);
+    if (busy) return;
+    busy = true;
+    FrameDevice.uninstall(a.appId, function (err, removed) {
+      busy = false;
+      if (err) { if (!err.cancelled && top() === t) t.note = err.message || 'The TV could not uninstall this app.'; render(); return; }
+      if (!removed) { render(); return; }
+      forgetApp(id);
+      if (top() === t) closeMenu();
+      refreshCatalog(); after();
+    });
+  }
+  /* An uninstalled app leaves Home, Recent and every undo step. */
+  function forgetApp(id) {
+    var h = without(S.c.home, id), r = without(S.c.recent, id);
+    S.undo = S.undo.filter(function (u) { return u.snap.home.indexOf(id) < 0 && u.snap.recent.indexOf(id) < 0; });
+    if (h.length !== S.c.home.length || r.length !== S.c.recent.length) write(next(h, r), 'Remove uninstalled app');
+    if (S.sel === id) S.sel = null;
+  }
+  V.menu = {
+    sheet: true,
+    norm: function (t) {
+      var all = menuItems(t), enabled = all.filter(function (m) { return !m.disabled; }), i, at = -1;
+      if (enabled.some(function (m) { return m.id === t.f.id; })) return;
+      all.forEach(function (m, k) { if (m.id === t.f.id) at = k; });
+      for (i = Math.max(0, at); i < all.length; i++) if (!all[i].disabled) { t.f.id = all[i].id; return; }
+      for (i = all.length - 1; i >= 0; i--) if (!all[i].disabled) { t.f.id = all[i].id; return; }
+    },
+    key: function (t, k) {
+      var items = menuEnabled(t), i = 0, item;
+      items.forEach(function (m, k2) { if (m.id === t.f.id) i = k2; });
+      item = items[i];
+      if (k === 'back') { closeMenu(); return; }
+      if (busy || !item) return;
+      if (k === 'up' && i > 0) t.f.id = items[i - 1].id;
+      else if (k === 'down' && i < items.length - 1) t.f.id = items[i + 1].id;
+      else if (item.icons && (k === 'left' || k === 'right')) t.f.c = clamp(t.f.c + (k === 'left' ? -1 : 1), 0, INPUT_ICONS.length - 1);
+      else if (k === 'ok') { menuOk(t, item); return; }
+      else return;
+      t.note = '';
+      if (t.f.id === 'icon' && item.id !== 'icon') t.f.c = Math.max(0, INPUT_ICONS.indexOf(app(t.app).brand));
+    },
+    point: function (t, z, i, id) {
+      if (z !== 'item') return;
+      t.f.id = id;
+      if (id === 'icon') t.f.c = i;
+      this.key(t, 'ok');
     }
   };
   function openInputs() {
@@ -1048,6 +1193,7 @@
     else if (item.action === 'inputs.retry') loadInputs(t);
     else if (item.action === 'inputs.names') { openAppearance('names'); top().inputs = t.inputs.slice(); }
     else if (item.action.indexOf('rename.') === 0) renameInput(t, Number(item.action.slice(7)));
+    else if (TV && item.action.indexOf('input.') === 0) openInputMenu(t, Number(item.action.slice(6)));
     else if (item.action.indexOf('input.') === 0) perform(item.label, function (done) {
       FrameDevice.setSource(Number(item.action.slice(6)), function (err) {
         t.refreshInputs = true;
@@ -1541,6 +1687,7 @@
         + '<div class="setting-options"' + (section.items[0].axis ? ' role="radiogroup" aria-label="' + esc(section.title || LOOK_NAMES[section.id] || DETAIL_NAMES[t.group]) + '"' : '') + '>'
         + section.items.map(function (item) {
           var swatch = item.axis === 'bg', body = '';
+          if (item.mark) body += '<span class="setting-mark">' + markHtml(item.mark, 64, 48, 40) + '</span>';
           if (swatch || item.thumbnail) body += item.value === 'light' || item.value === 'dark'
             ? '<span class="setting-swatch swatch-' + item.value + '" aria-hidden="true"></span>'
             : '<img class="setting-swatch" src="' + WP + S.c.wall + '-thumb.jpg" alt="">';
@@ -1557,7 +1704,7 @@
         + command({ action: 'settings.retry', label: 'Try again' }, '<span>Try again</span>', 'setting-retry');
     }
     setHTML(appearanceStatus, status);
-    hint = selected.disabled ? '' : selected.action === 'settings.back' ? 'Return to ' + backLabel(t) : selected.action === 'settings.retry' ? 'Retry this change' : selected.axis ? 'Apply selected setting' : selected.action === 'background.wallpaper' ? 'Choose a wallpaper' : selected.action === 'background.rotation' ? 'Choose a rotation interval' : selected.action === 'inputs.names' ? (TV ? 'Rename inputs or change their icons' : 'Choose an input to rename') : selected.action.indexOf('rename.') === 0 ? 'Type a new name' : selected.action.indexOf('icon.') === 0 ? 'Show the next icon' : selected.action.indexOf('learn.') === 0 ? 'Press OK, then the button on the remote' : selected.action === 'samsung.remote' ? 'Teach CleanFrame the app buttons' : 'Open on the TV';
+    hint = selected.disabled ? '' : selected.action === 'settings.back' ? 'Return to ' + backLabel(t) : selected.action === 'settings.retry' ? 'Retry this change' : selected.axis ? 'Apply selected setting' : selected.action === 'background.wallpaper' ? 'Choose a wallpaper' : selected.action === 'background.rotation' ? 'Choose a rotation interval' : selected.action === 'inputs.names' ? (TV ? 'Rename inputs or change their icons' : 'Choose an input to rename') : selected.action.indexOf('rename.') === 0 ? 'Type a new name' : selected.action.indexOf('icon.') === 0 ? 'Show the next icon' : selected.action.indexOf('learn.') === 0 ? 'Press OK, then the button on the remote' : selected.action === 'samsung.remote' ? 'Teach CleanFrame the app buttons' : TV && selected.action.indexOf('input.') === 0 ? 'Switch, rename, choose an icon' : 'Open on the TV';
     setHTML(appearanceDesc, hint ? '<span class="remote-key">OK</span><span>' + esc(hint) + '</span>' : '');
   }
   function renderWallpaper(t) {
@@ -1652,6 +1799,10 @@
         + '<div class="row-cue editor-before" data-slot="otherBefore" aria-hidden="true">' + icon('up') + '</div><div class="row-cue editor-after" data-slot="otherAfter" aria-hidden="true">' + icon('down') + '</div>';
     },
     settings: function () { return '<h2 class="s-title">Settings</h2><div class="settings-overview" data-slot="list"></div><p class="settings-overview-hint"><span class="remote-key">OK</span><span>Open selected group</span></p>'; },
+    menu: function () {
+      return '<div class="menu-head" data-slot="head"></div><div class="menu-list" role="menu" data-slot="list"></div><p class="menu-note" data-slot="note"></p>'
+        + '<p class="settings-overview-hint menu-hint"><span class="remote-key">OK</span><span>Select</span><span class="remote-key">Back</span><span>Close</span></p>';
+    },
     message: function (t) {
       var m = messageContent(t);
       return '<h2 class="msg-title">' + esc(m.title) + '</h2><p class="msg-line">' + esc(m.line) + '</p><p class="msg-note">' + esc(m.note) + '</p><div class="msg-acts" data-slot="acts"></div>';
@@ -1748,6 +1899,24 @@
         html += '<button type="button" tabindex="-1" class="settings-group' + (r.id === t.f.id ? ' is-focus' : '') + '" data-z="row" data-i="0" data-id="' + r.id + '" data-action="settings.' + (r.id === 'editor' ? 'editor' : 'group.' + r.id) + '"><span class="settings-group-copy"><span class="settings-group-name">' + esc(r.label) + '</span><span class="settings-group-value">' + esc(r.value) + '</span></span>' + icon('right') + '</button>';
       });
       setHTML(el.list, html);
+    },
+    menu: function (t, el) {
+      var a = app(t.app), head = '<span class="menu-mark">' + appMark(a, 168, 128, 112) + '</span><h2 class="menu-title">' + esc(a.name) + '</h2><p class="menu-sub">' + esc(menuSummary(t)) + '</p>';
+      setContent(el.head, a.id + '|' + a.name + '|' + a.brand + '|' + menuSummary(t), function () { return head; });
+      setHTML(el.list, menuItems(t).map(function (m) {
+        var focus = m.id === t.f.id, chips = '';
+        if (m.icons) {
+          chips = '<span class="menu-icons">' + INPUT_ICONS.map(function (ic, i) {
+            return '<button type="button" tabindex="-1" class="menu-icon' + (focus && i === t.f.c ? ' is-focus' : '') + (ic === a.brand ? ' is-chosen' : '') + '" data-z="item" data-i="' + i + '" data-id="icon" data-action="menu.icon.' + ic + '">'
+              + markHtml(ic, 56, 44, 40) + '<span class="menu-icon-name">' + ICON_NAMES[ic] + '</span></button>';
+          }).join('') + '</span>';
+          return '<div class="menu-item is-icons' + (focus ? ' is-row-focus' : '') + '"><span class="menu-copy"><span class="menu-name">' + esc(m.label) + '</span></span>' + chips + '</div>';
+        }
+        return '<button type="button" tabindex="-1" role="menuitem" class="menu-item' + (focus ? ' is-focus' : '') + (m.disabled ? ' is-disabled' : '') + (m.danger ? ' is-danger' : '') + '" data-z="item" data-i="0" data-id="' + m.id + '" data-action="menu.' + m.id + '"'
+          + (m.disabled ? ' aria-disabled="true"' : '') + '><span class="menu-copy"><span class="menu-name">' + esc(m.label) + '</span>'
+          + (m.value ? '<span class="menu-value">' + esc(m.value) + '</span>' : '') + '</span></button>';
+      }).join(''));
+      el.note.textContent = t.note || (busy ? 'One moment…' : '');
     },
     message: function (t, el) {
       setHTML(el.acts, messageContent(t).actions.map(function (a, i) {

@@ -5,7 +5,10 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
+import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.media.tv.TvContract
@@ -141,6 +144,53 @@ class TvBridge(
                 JSONObject.quote(reply) + "," + JSONObject.quote(json.toString()) + ")")
         }
         ok()
+    }
+
+    /** Whether a package is installed and whether the owner can remove it (pre-installed apps cannot). */
+    @JavascriptInterface
+    fun appState(pkg: String): String = guard {
+        if (!PACKAGE.matches(pkg)) return@guard error("Unknown app.")
+        val info = installedInfo(pkg)
+        JSONObject().put("installed", info != null)
+            .put("removable", info != null && info.flags and ApplicationInfo.FLAG_SYSTEM == 0 && pkg != activity.packageName)
+            .toString()
+    }
+
+    /** Android's own app page: storage, permissions, force stop and, for pre-installed apps, Turn off. */
+    @JavascriptInterface
+    fun appInfo(pkg: String): String = guard {
+        if (!PACKAGE.matches(pkg) || installedInfo(pkg) == null) return@guard error("This app is not installed on the TV.")
+        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+    }
+
+    /**
+     * Opens Android's uninstall confirmation. The answer arrives through CleanFrameAndroidReply once
+     * the dialog closes and says whether the package is really gone.
+     */
+    @JavascriptInterface
+    fun uninstall(request: String): String = guard {
+        val req = JSONObject(request)
+        val reply = req.getString("reply")
+        val pkg = req.getString("pkg")
+        if (!REPLY.matches(reply) || !PACKAGE.matches(pkg)) return@guard error("Invalid request.")
+        val info = installedInfo(pkg) ?: return@guard error("This app is not installed on the TV.")
+        if (info.flags and ApplicationInfo.FLAG_SYSTEM != 0 || pkg == activity.packageName)
+            return@guard error("This app came with the TV and can only be turned off in App info.")
+        val host = activity as? MainActivity ?: return@guard error("The TV could not open this screen.")
+        activity.runOnUiThread {
+            host.uninstall(pkg) {
+                val removed = installedInfo(pkg) == null
+                runJs("window.CleanFrameAndroidReply&&window.CleanFrameAndroidReply(" +
+                    JSONObject.quote(reply) + "," + JSONObject.quote(JSONObject().put("removed", removed).toString()) + ")")
+            }
+        }
+        ok()
+    }
+
+    private fun installedInfo(pkg: String): ApplicationInfo? = try {
+        pm.getApplicationInfo(pkg, 0)
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
     }
 
     @JavascriptInterface

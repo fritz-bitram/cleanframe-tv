@@ -12,8 +12,8 @@ android {
         applicationId = "app.cleanframe.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.8.0-android.5"
+        versionCode = 6
+        versionName = "0.9.0-android.6"
     }
 
     // The TV UI is the unchanged CleanFrame web app in ../../app, served from the APK.

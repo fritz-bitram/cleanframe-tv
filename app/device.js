@@ -249,6 +249,19 @@
     }
     function remoteKeys() { var res = call('remoteKeys'); return res.error || !res.value ? {} : res.value; }
     function learnKey(target, done) { ask('learnKey', { target: target }, done); }
+    function packageOf(appId) { return byTizen[appId] ? PACKAGES[byTizen[appId]] || appId : appId; }
+    /* Installed packages report whether they can be removed (pre-installed apps can only be turned off). */
+    function appState(appId) {
+      var res;
+      if (/^hdmi\./.test(appId)) return null;
+      res = call('appState', packageOf(appId));
+      return res.error || !res.value ? null : { installed: !!res.value.installed, removable: !!res.value.removable };
+    }
+    function appInfo(appId, done) { var res = call('appInfo', packageOf(appId)); later(done, res.error || null); }
+    /* Android shows its own confirmation; the reply says whether the app is really gone. */
+    function uninstall(appId, done) {
+      ask('uninstall', { pkg: packageOf(appId) }, function (err, data) { done(err, !err && !!(data && data.removed)); });
+    }
     function renameSource(port, done) {
       var input = inputFor(port), id;
       if (input.error) { later(done, input.error); return; }
@@ -263,7 +276,7 @@
       delete replies[id];
       try { data = JSON.parse(raw); } catch (err) { data = { error: 'The TV did not answer.' }; }
       if (data && data.error) done({ message: String(data.error), cancelled: !!data.cancelled });
-      else done(null, data && typeof data.name === 'string' ? data.name : '');
+      else done(null, data && typeof data.name === 'string' ? data.name : data || {});
     };
     function simple(name) { return function (done) { var res = call(name); later(done, res.error || null); }; }
     return {
@@ -272,6 +285,7 @@
       sources: function (done) { var res = readInputs(); later(done, res.error || null, res.error ? undefined : res.value); },
       setSource: setSourceA, cancelSource: function () {}, renameSource: renameSource, defaultHome: defaultHome,
       setSourceIcon: setSourceIcon, remoteKeys: remoteKeys, learnKey: learnKey,
+      appState: appState, appInfo: appInfo, uninstall: uninstall,
       platform: { id: 'android', name: 'TV', home: 'Google TV Home', homeLine: 'Open the Google TV Home screen', summary: 'TV settings and remote buttons',
         /* The owner's own photos plus three of the bundled ones. */
         wallpapers: ['glacier', 'mossfield', 'blossom', 'alpine', 'summit', 'valley'],

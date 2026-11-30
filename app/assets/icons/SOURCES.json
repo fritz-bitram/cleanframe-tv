@@ -12,8 +12,8 @@
   "apps": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
   "settings": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
   "home": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
-  "hdmi": "CleanFrame original utility outline, 24px grid / 1.6px stroke",
-  "console": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)",
-  "handheld": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)",
-  "pc": "CleanFrame original utility outline, 24px grid / 1.6px stroke (generic device symbol, no brand artwork)"
+  "hdmi": "CleanFrame original solid device mark, 24px grid, matched to the filled service marks (generic device symbol, no brand artwork)",
+  "console": "CleanFrame original solid device mark, 24px grid, matched to the filled service marks (generic device symbol, no brand artwork)",
+  "handheld": "CleanFrame original solid device mark, 24px grid, matched to the filled service marks (generic device symbol, no brand artwork)",
+  "pc": "CleanFrame original solid device mark, 24px grid, matched to the filled service marks (generic device symbol, no brand artwork)"
 }

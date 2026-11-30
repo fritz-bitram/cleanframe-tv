@@ -18,16 +18,27 @@ function fakeBridge() {
     { id: 'com.tcl.tvinput/.HdmiService/HW4', label: 'HDMI 3', name: '', connected: false, active: false }
   ];
   const calls = [], keys = {};
+  const names = { 'com.netflix.ninja': 'Netflix', 'com.google.android.youtube.tv': 'YouTube', 'com.plexapp.android': 'Plex' };
+  const installed = Object.keys(names).filter(pkg => sessionStorage.getItem('fakeRemoved') !== pkg);
   // Like the TV, the bridge keeps chosen icons across restarts.
   const savedIcons = JSON.parse(sessionStorage.getItem('fakeIcons') || '{}');
-  inputs.forEach(i => { if (savedIcons[i.id]) i.icon = savedIcons[i.id]; });
+  const savedNames = JSON.parse(sessionStorage.getItem('fakeNames') || '{}');
+  inputs.forEach(i => { if (savedIcons[i.id]) i.icon = savedIcons[i.id]; if (savedNames[i.id]) i.name = savedNames[i.id]; });
   window.__androidCalls = calls;
   const reply = value => JSON.stringify(value);
   window.CleanFrameAndroid = {
-    apps: () => { calls.push(['apps']); return reply([
-      { pkg: 'com.netflix.ninja', name: 'Netflix', icon: '' },
-      { pkg: 'com.google.android.youtube.tv', name: 'YouTube', icon: '' },
-      { pkg: 'com.plexapp.android', name: 'Plex', icon: '' }]); },
+    apps: () => { calls.push(['apps']); return reply(installed.map(pkg => ({ pkg, name: names[pkg], icon: '' }))); },
+    appState: pkg => reply({ installed: installed.indexOf(pkg) >= 0, removable: pkg === 'com.plexapp.android' && installed.indexOf(pkg) >= 0 }),
+    appInfo: pkg => { calls.push(['appInfo', pkg]); return reply({ ok: true }); },
+    uninstall: raw => {
+      const req = JSON.parse(raw); calls.push(['uninstall', req.pkg]);
+      setTimeout(() => {
+        installed.splice(installed.indexOf(req.pkg), 1);
+        sessionStorage.setItem('fakeRemoved', req.pkg);
+        window.CleanFrameAndroidReply(req.reply, JSON.stringify({ removed: true }));
+      }, 20);
+      return reply({ ok: true });
+    },
     inputs: () => { calls.push(['inputs']); return reply(inputs); },
     launch: pkg => { calls.push(['launch', pkg]); return pkg === 'missing.app' ? reply({ error: 'This app is not installed.' }) : reply({ ok: true }); },
     setInput: id => { calls.push(['setInput', id]); return reply({ ok: true }); },
@@ -36,6 +47,7 @@ function fakeBridge() {
       setTimeout(() => {
         const item = inputs.find(i => i.id === req.input);
         if (item) item.name = 'Apple TV Box';
+        savedNames[req.input] = 'Apple TV Box'; sessionStorage.setItem('fakeNames', JSON.stringify(savedNames));
         window.CleanFrameAndroidReply(req.reply, JSON.stringify({ name: 'Apple TV Box' }));
       }, 20);
       return reply({ ok: true });
@@ -113,30 +125,34 @@ try {
   await page.evaluate(() => window.ShoreQA.activate('settings.group.inputs'));
   await page.waitForTimeout(50);
   actions = await page.evaluate(() => window.ShoreQA.actions());
-  check('Inputs lists each input and one rename entry', ['input.1', 'input.2', 'input.3', 'inputs.names'].every(a => actions.indexOf(a) >= 0) && !actions.some(a => a.indexOf('rename.') === 0), actions);
+  check('Inputs lists each input with its icon', ['input.1', 'input.2', 'input.3'].every(a => actions.indexOf(a) >= 0) && actions.indexOf('inputs.names') < 0 &&
+    await page.locator('#appearanceRows [data-mark="console"]').count() === 1, actions);
+  s = await state();
+  check('Inputs focuses the first input, not Back', s.focusAction === 'input.1', s.focusAction);
   await page.screenshot({ path: out + 'settings-inputs.png' });
-  check('Rename inputs opens its own screen', !!(await page.evaluate(() => window.ShoreQA.activate('inputs.names'))));
+  s = await page.evaluate(() => window.ShoreQA.activate('input.2'));
   actions = await page.evaluate(() => window.ShoreQA.actions());
-  check('Input names lists rename and icon per input', ['rename.1', 'rename.2', 'rename.3', 'icon.1', 'icon.2', 'icon.3'].every(a => actions.indexOf(a) >= 0), actions);
-  check('Icon rows name the current icon', /Console/.test(await page.evaluate(() => document.querySelector('#appearanceRows').textContent)));
-  await page.screenshot({ path: out + 'settings-names.png' });
-
-  await page.evaluate(() => window.ShoreQA.activate('rename.2'));
+  check('OK on an input opens its menu', s && s.view === 'menu' && ['menu.open', 'menu.rename', 'menu.icon.console', 'menu.icon.pc', 'menu.remove'].every(a => actions.indexOf(a) >= 0), actions);
+  await page.screenshot({ path: out + 'menu-input.png' });
+  await page.evaluate(() => window.ShoreQA.activate('menu.rename'));
   await page.waitForTimeout(150);
   s = await state();
   const record = s.appRecords.find(r => r.id === 'hdmi.2');
   check('Rename saves the new HDMI name for Home', record && record.name === 'Apple TV Box', s.appRecords);
-  actions = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
-  check('Input names shows the new name', /Apple TV Box/.test(actions), actions);
-  await page.evaluate(() => window.ShoreQA.activate('icon.2'));
+  check('Menu shows the new name', /Apple TV Box/.test(await page.evaluate(() => document.querySelector('#sheetView').textContent)));
+  await page.evaluate(() => window.ShoreQA.activate('menu.icon.pc'));
   await page.waitForTimeout(50);
   s = await state();
-  check('OK on an icon row saves the next icon', (await calls()).some(c => c[0] === 'setIcon' && c[1] === 'com.tcl.tvinput/.HdmiService/HW3' && c[2] === 'pc') &&
+  check('Choosing an icon saves it', (await calls()).some(c => c[0] === 'setIcon' && c[1] === 'com.tcl.tvinput/.HdmiService/HW3' && c[2] === 'pc') &&
     s.appRecords.some(r => r.id === 'hdmi.2' && r.brand === 'pc'), [await calls(), s.appRecords]);
-  check('Icon row shows the new icon', /Computer/.test(await page.evaluate(() => document.querySelector('#appearanceRows').textContent)));
-  await page.screenshot({ path: out + 'settings-names.png' });
+  check('The chosen icon is marked', await page.locator('.menu-icon.is-chosen [data-mark="pc"]').count() === 1);
+  s = await page.evaluate(() => window.ShoreQA.nav('back'));
+  await page.waitForTimeout(50);
+  const inputsText = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
+  check('Back returns to Inputs with the new name and icon', s.view === 'appearance' && /Apple TV Box/.test(inputsText) &&
+    await page.locator('#appearanceRows [data-mark="pc"]').count() === 1, [s.view, inputsText]);
 
-  await page.evaluate(() => window.ShoreQA.nav('back', 'back'));
+  await page.evaluate(() => window.ShoreQA.nav('back'));
   await page.evaluate(() => window.ShoreQA.activate('settings.group.samsung'));
   actions = await page.evaluate(() => window.ShoreQA.actions());
   check('TV group offers remote buttons and hides a missing Google TV Home', actions.indexOf('samsung.remote') >= 0 && actions.indexOf('samsung.home') < 0, actions);
@@ -153,7 +169,7 @@ try {
   s = await state();
   check('Back returns to Home', s.view === 'home', s.view);
   s = await page.evaluate(() => window.ShoreQA.nav('back'));
-  check('Back on Home stays on Home when Google TV Home is off', s.view === 'home' && !(await page.evaluate(() => !document.querySelector('#sheet') || !document.querySelector('#sheet').hidden ? false : false)), s.view);
+  check('Back on Home stays on Home when Google TV Home is off', s.view === 'home' && await page.evaluate(() => document.querySelector('#sheet').hidden), s.view);
   s = await page.evaluate(() => { window.CleanFrameRemote.openSettings(); return window.ShoreQA.state(); });
   check('Remote Settings button opens CleanFrame settings', s.view === 'settings', s.view);
   await page.evaluate(() => window.ShoreQA.activate('settings.group.background'));
@@ -172,6 +188,37 @@ try {
   await page.waitForTimeout(100);
   s = await state();
   check('All apps includes installed apps and HDMI inputs', ['hdmi.1', 'hdmi.2', 'hdmi.3', 'netflix', 'youtube', 'com.plexapp.android'].every(id => s.catalog.ids.indexOf(id) >= 0), s.catalog.ids);
+
+  // Hold OK on an app: its menu.
+  s = await page.evaluate(() => { window.ShoreQA.scene('home'); window.ShoreQA.nav('down', 'left', 'left', 'left', 'left', 'left', 'right', 'right'); return window.ShoreQA.state(); });
+  check('Plex is focused on Home', s.selected === 'com.plexapp.android', s.selected);
+  s = await page.evaluate(() => { window.CleanFrameRemote.longPress(); return window.ShoreQA.state(); });
+  actions = await page.evaluate(() => window.ShoreQA.actions());
+  check('Holding OK on an app opens its menu', s.view === 'menu' && ['menu.open', 'menu.earlier', 'menu.later', 'menu.remove', 'menu.info', 'menu.uninstall'].every(a => actions.indexOf(a) >= 0), [s.view, actions]);
+  await page.screenshot({ path: out + 'menu-app.png' });
+  s = await page.evaluate(() => window.ShoreQA.activate('menu.later'));
+  check('Move right moves the app one place and keeps the menu open', s.view === 'menu' && s.home.indexOf('com.plexapp.android') === 3, s.home);
+  await page.evaluate(() => window.ShoreQA.activate('menu.info'));
+  check('App info opens Android\'s app page', (await calls()).some(c => c[0] === 'appInfo' && c[1] === 'com.plexapp.android'));
+  await page.evaluate(() => window.ShoreQA.activate('menu.uninstall'));
+  await page.waitForTimeout(150);
+  s = await state();
+  check('Uninstall removes the app from Home and All apps', (await calls()).some(c => c[0] === 'uninstall' && c[1] === 'com.plexapp.android') && s.view === 'home' &&
+    s.home.indexOf('com.plexapp.android') < 0 && s.catalog.ids.indexOf('com.plexapp.android') < 0, [s.view, s.home, s.catalog.ids]);
+  check('Uninstall is saved', await page.evaluate(() => JSON.parse(localStorage.getItem('cleanframe.home.v1')).home.indexOf('com.plexapp.android') < 0));
+  s = await page.evaluate(() => { window.ShoreQA.nav('left', 'left', 'left', 'left', 'left'); window.CleanFrameRemote.longPress(); return window.ShoreQA.state(); });
+  actions = await page.evaluate(() => window.ShoreQA.actions());
+  check('A pre-installed app offers App info but no Uninstall, and no move past the edge', s.view === 'menu' && actions.indexOf('menu.info') >= 0 &&
+    actions.indexOf('menu.uninstall') < 0 && actions.indexOf('menu.earlier') < 0, actions);
+  s = await page.evaluate(() => window.ShoreQA.nav('back'));
+  check('Back closes the menu', s.view === 'home', s.view);
+  s = await page.evaluate(() => { window.ShoreQA.nav('up'); window.CleanFrameRemote.longPress(); return window.ShoreQA.state(); });
+  check('Holding OK on a Home control is a normal OK', s.view === 'settings' || s.view === 'apps', s.view);
+  await page.evaluate(() => window.ShoreQA.scene('apps'));
+  s = await page.evaluate(() => { window.ShoreQA.nav('down'); window.CleanFrameRemote.longPress(); return window.ShoreQA.state(); });
+  check('Holding OK in All apps opens the app menu', s.view === 'menu', s.view);
+  await page.evaluate(() => window.ShoreQA.scene('home'));
+  check('No page errors after the menus', errors.length === 0, errors);
 
   await page.reload({ waitUntil: 'load' });
   await page.waitForFunction(() => window.ShoreQA && window.ShoreQA.ready(), null, { timeout: 15000 });

@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Opens Android's own uninstall confirmation from the app menu (hold OK). -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Granted only by the setup script (adb pm grant), to switch HomeGuard back on after TCL resets it. -->
     <uses-permission
         android:name="android.permission.WRITE_SECURE_SETTINGS"
