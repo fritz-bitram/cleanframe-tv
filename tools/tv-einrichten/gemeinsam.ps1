@@ -129,3 +129,47 @@ function Invoke-Debloat([switch]$Probelauf) {
   }
   Write-Host "Abgeschaltet: $done, Fehler: $failed"
 }
+
+$script:App = 'app.cleanframe.tv'
+$script:Guard = 'app.cleanframe.tv/app.cleanframe.tv.HomeGuard'
+
+# Presses Home on the TV and reports whether CleanFrame ends up in front.
+function Test-HomeKey {
+  Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
+  Start-Sleep -Seconds 4
+  $top = Invoke-Adb shell "dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'"
+  Write-Host ('  Vorne nach Home-Taste: ' + $top)
+  return ($top -match 'app\.cleanframe\.tv')
+}
+
+# Everything Claude needs to see in the log when the start screen does not behave.
+function Show-HomeState {
+  Step 'Zustand (für die Fehlersuche)'
+  Write-Host ('CleanFrame: ' + (Invoke-Adb shell "dumpsys package $($script:App) | grep -m1 versionName"))
+  Write-Host ('Google TV Home: ' + (Invoke-Adb shell "dumpsys package com.google.android.apps.tv.launcherx | grep -m1 versionName"))
+  Write-Host ('Dienst eingetragen: ' + (Invoke-Adb shell settings get secure enabled_accessibility_services))
+  Write-Host ('Bedienungshilfen an: ' + (Invoke-Adb shell settings get secure accessibility_enabled))
+  Write-Host ('Laufzeit: ' + (Invoke-Adb shell cat /proc/uptime))
+  Write-Host (Invoke-Adb shell "dumpsys accessibility | grep -i -E 'cleanframe|bound services|enabled services|crashed'")
+  Write-Host 'HomeGuard-Meldungen:'
+  Write-Host (Invoke-Adb shell "logcat -d -v time | grep -i -E 'HomeGuard|cleanframe' | tail -n 30")
+}
+
+# Turns the start-screen service on (again) and checks it with a real Home key press.
+function Enable-HomeGuard {
+  $services = Invoke-Adb shell settings get secure enabled_accessibility_services
+  $enabledFlag = Invoke-Adb shell settings get secure accessibility_enabled
+  if ($services -notmatch [regex]::Escape($script:Guard)) {
+    Remember ('sicher|enabled_accessibility_services|' + $services)
+    $new = if (-not $services -or $services -eq 'null') { $script:Guard } else { $services + ':' + $script:Guard }
+    Invoke-Adb shell settings put secure enabled_accessibility_services $new | Out-Null
+  }
+  if ($enabledFlag -ne '1') {
+    Remember ('sicher|accessibility_enabled|' + $enabledFlag)
+    Invoke-Adb shell settings put secure accessibility_enabled 1 | Out-Null
+  }
+  Start-Sleep -Seconds 2
+  if (Test-HomeKey) { Write-Host '  Selbsttest bestanden: Die Home-Taste öffnet CleanFrame.' -ForegroundColor Green; return $true }
+  Write-Host '  Selbsttest: Die Home-Taste zeigt noch Google TV.' -ForegroundColor Yellow
+  return $false
+}
