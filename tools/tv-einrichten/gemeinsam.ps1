@@ -3,6 +3,18 @@
 $ErrorActionPreference = 'Continue'
 $script:Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $script:BackupDir = Join-Path $script:Here 'rueckgaengig-daten'
+$script:Backup = $null
+$ProgressPreference = 'SilentlyContinue'  # PowerShell 5.1 downloads are very slow with a progress bar
+
+function Remember([string]$Line) {
+  if (-not $script:Backup) {
+    New-Item -ItemType Directory -Force -Path $script:BackupDir | Out-Null
+    $script:Backup = Join-Path $script:BackupDir ('aenderungen-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.txt')
+  }
+  Add-Content -Path $script:Backup -Value $Line -Encoding UTF8
+}
+
+function Step([string]$Text) { Write-Host ''; Write-Host $Text -ForegroundColor Cyan }
 
 function Ask-YesNo([string]$Question, [bool]$Default) {
   $hint = if ($Default) { '[J/n]' } else { '[j/N]' }
@@ -70,4 +82,50 @@ function Get-PackageSet([string[]]$Flags = @()) {
     if ($_ -match '^package:(.+)$') { $set[$Matches[1].Trim()] = $true }
   }
   return $set
+}
+
+# Turns off ads, tracking and bloat listed in pakete.txt (user 0, reversible).
+function Invoke-Debloat([switch]$Probelauf) {
+  $groups = [ordered]@{
+    werbung   = @{ Frage = $null; Standard = $true }
+    alexa     = @{ Frage = 'Amazon Alexa abschalten?'; Standard = $true }
+    spiegeln  = @{ Frage = 'TCL-Bildschirmspiegelung (Miracast/T-Cast) abschalten? Chromecast bleibt.'; Standard = $true }
+    ytmusic   = @{ Frage = 'YouTube Music abschalten?'; Standard = $false }
+    assistant = @{ Frage = 'Google Assistant abschalten? Dann gehen Mikrofon-Taste und Sprachsuche nicht mehr.'; Standard = $false }
+    tracking  = @{ Frage = 'TCL-Analysedienst (ttvs) abschalten? ACHTUNG: Dann kommen auch keine Firmware-Updates mehr.'; Standard = $false }
+  }
+  $list = Get-Content (Join-Path $script:Here 'pakete.txt') -Encoding UTF8 | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object {
+    $p = $_.Split('|'); [pscustomobject]@{ Gruppe = $p[0].Trim(); Paket = $p[1].Trim(); Info = $p[2].Trim() }
+  }
+  $chosen = @{}
+  foreach ($g in $groups.Keys) {
+    $cfg = $groups[$g]
+    $chosen[$g] = if ($cfg.Frage) { Ask-YesNo $cfg.Frage $cfg.Standard } else { $true }
+  }
+  $installed = Get-PackageSet
+  $enabled = Get-PackageSet @('-e')
+  $plan = @($list | Where-Object { $chosen[$_.Gruppe] -and $installed[$_.Paket] -and $enabled[$_.Paket] })
+  $already = @($list | Where-Object { $chosen[$_.Gruppe] -and $installed[$_.Paket] -and -not $enabled[$_.Paket] }).Count
+  $missing = @($list | Where-Object { $chosen[$_.Gruppe] -and -not $installed[$_.Paket] }).Count
+  Write-Host "Wird abgeschaltet ($($plan.Count)):"
+  $plan | ForEach-Object { Write-Host ('  - ' + $_.Info) }
+  Write-Host "Schon aus: $already, auf diesem TV nicht vorhanden: $missing"
+  $anim = Ask-YesNo 'Animationen auf 0,5x stellen (Menüs fühlen sich schneller an)?' $true
+  if ($Probelauf) { Write-Host 'Probelauf: nichts geändert.' -ForegroundColor Yellow; return }
+  $done = 0; $failed = 0
+  foreach ($item in $plan) {
+    $out = Invoke-Adb shell pm disable-user --user 0 $item.Paket
+    if ($out -match 'disabled-user') { Remember ('paket|' + $item.Paket); $done++; Write-Host ('  aus: ' + $item.Info) -ForegroundColor Green }
+    else { $failed++; Write-Host ('  NICHT geklappt: ' + $item.Paket + ' -> ' + $out) -ForegroundColor Yellow }
+  }
+  if ($anim) {
+    foreach ($key in 'window_animation_scale', 'transition_animation_scale', 'animator_duration_scale') {
+      $old = Invoke-Adb shell settings get global $key
+      if (-not $old -or $old -eq 'null') { $old = '1' }
+      Remember ('einstellung|' + $key + '|' + $old)
+      Invoke-Adb shell settings put global $key 0.5 | Out-Null
+    }
+    Write-Host '  Animationen: 0,5x' -ForegroundColor Green
+  }
+  Write-Host "Abgeschaltet: $done, Fehler: $failed"
 }

@@ -82,6 +82,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        HomeGuard.bypass = false
         web.onResume()
         web.requestFocus()
     }

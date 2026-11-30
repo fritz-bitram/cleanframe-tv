@@ -5,4 +5,6 @@
     <string name="rename_hint">Leave empty to use %1$s</string>
     <string name="rename_save">Save</string>
     <string name="rename_cancel">Cancel</string>
+    <string name="guard_label">CleanFrame als Startbildschirm</string>
+    <string name="guard_description">Öffnet CleanFrame, sobald der Google-TV-Startbildschirm erscheint. Liest keine Inhalte und keine Eingaben.</string>
 </resources>

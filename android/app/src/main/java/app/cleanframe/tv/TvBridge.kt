@@ -105,6 +105,7 @@ class TvBridge(
             .filter { it.packageName != activity.packageName }
             .sortedBy { if (it.packageName == GOOGLE_TV_HOME) 0 else 1 }
             .firstOrNull() ?: return@guard error("No other Home screen is installed.")
+        HomeGuard.bypass = true // the user asked for Google TV's Home explicitly
         start(home.setClassName(target.packageName, target.name))
     }
 

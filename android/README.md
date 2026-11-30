@@ -30,8 +30,7 @@ Claude ändert den Code, und GitHub baut automatisch eine neue Version. Am TV l�
 
 ## Noch nicht automatisch
 
-- **Home-Taste:** Google TV öffnet weiterhin seinen eigenen Startbildschirm. CleanFrame startest du über „Apps“ oder als erste Lieblings-App. Eine Umstellung (per Bedienungshilfe oder ADB) folgt als eigener Schritt.
-- **Bloatware entfernen:** Das geht nur per ADB vom PC aus und folgt als eigener, umkehrbarer Schritt.
+- **Home-Taste und Entrümpeln:** `tools/tv-einrichten/TV-einrichten.bat` installiert die APK per ADB, schaltet Werbung und Ballast ab und aktiviert den optionalen Bedienungshilfe-Dienst `HomeGuard`. Der Dienst öffnet CleanFrame, sobald Google TVs eigener Startbildschirm erscheint; im System wird dafür nichts deaktiviert.
 
 ## Technik (für Entwickler)
 
