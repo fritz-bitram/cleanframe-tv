@@ -148,6 +148,29 @@ $script:App = 'app.cleanframe.tv'
 $script:Guard = 'app.cleanframe.tv/app.cleanframe.tv.HomeGuard'
 
 # True only if the TV really answers right now.
+# Copies the owner's own input icons (white PNG/WebP in the folder "Icons" next to these scripts)
+# into CleanFrame's folder on the TV. They are never part of the app or the public repository.
+function Copy-OwnerIcons {
+  $dir = Join-Path $script:Here 'Icons'
+  if (-not (Test-Path $dir)) { return }
+  $files = @(Get-ChildItem -Path $dir -File | Where-Object { $_.Extension -match '^\.(png|webp)$' -and $_.BaseName -match '^[A-Za-z0-9-]{1,32}$' -and $_.Length -le 512KB })
+  if (-not $files.Count) { return }
+  $target = '/sdcard/Android/data/' + $script:App + '/files/icons'
+  Invoke-Adb shell mkdir -p $target | Out-Null
+  $copied = 0
+  foreach ($f in $files) {
+    $out = Invoke-Adb push $f.FullName ($target + '/' + $f.BaseName.ToLower() + $f.Extension.ToLower())
+    if ($out -match 'pushed|1 file') { $copied++ } else { Write-Host ('  Icon nicht kopiert: ' + $f.Name + ' (' + $out + ')') -ForegroundColor Yellow }
+  }
+  Write-Host ('  Eigene Icons auf dem Fernseher: ' + $copied + ' von ' + $files.Count) -ForegroundColor Green
+  if ($copied) {
+    # CleanFrame reads icons when it starts; Home brings it straight back.
+    Invoke-Adb shell am force-stop $script:App | Out-Null
+    Start-Sleep -Seconds 1
+    Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
+  }
+}
+
 function Test-Connected {
   return ((Invoke-Adb shell echo verbunden) -match '^verbunden$')
 }

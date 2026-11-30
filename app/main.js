@@ -61,6 +61,18 @@
      and TV menus. The Samsung layout and its checks are unchanged. */
   var TV = PLATFORM.id === 'android';
   var INPUT_ICONS = ['console', 'handheld', 'hdmi', 'pc'], ICON_NAMES = { console: 'Console', handheld: 'Handheld', hdmi: 'HDMI', pc: 'Computer' };
+  /* The owner's own input icons (only on the TV, never bundled): listed first in the icon picker. */
+  var CUSTOM_MARKS = {}, KNOWN_NAMES = { playstation: 'PlayStation', switch: 'Switch', nintendo: 'Nintendo', xbox: 'Xbox', appletv: 'Apple TV', steamdeck: 'Steam Deck' };
+  (function () {
+    var list = FrameDevice.customIcons ? FrameDevice.customIcons() : [], ids = [];
+    window.FrameIconMetrics = window.FrameIconMetrics || {};
+    list.forEach(function (c) {
+      var base = c.id.slice(2), plain = base.replace(/-/g, '');
+      CUSTOM_MARKS[c.id] = c.url; window.FrameIconMetrics[c.id] = c.metrics; BRANDS.push(c.id); ids.push(c.id);
+      ICON_NAMES[c.id] = KNOWN_NAMES[plain] || base.charAt(0).toUpperCase() + base.slice(1).replace(/-/g, ' ');
+    });
+    INPUT_ICONS = ids.concat(INPUT_ICONS);
+  }());
   var REMOTE_TARGETS = [['netflix', 'Netflix button'], ['primevideo', 'Prime Video button'], ['youtube', 'YouTube button'], ['settings', 'Settings button']];
   var MSG = {
     leave: { title: 'Leave Home?', line: 'Open ' + PLATFORM.home + '?', note: '', actions: [['stay', 'Stay'], ['samsung', PLATFORM.home]] }
@@ -138,6 +150,7 @@
   function log(text) { S.log.unshift('#' + (++S.logN) + ' ' + text); if (S.log.length > 10) S.log.pop(); }
 
   var maskSupport = 'webkitMaskImage' in document.documentElement.style || 'maskImage' in document.documentElement.style, markProbes = {};
+  function markUrl(id) { return CUSTOM_MARKS[id] || ICONS + id + '.svg'; }
   function probeMark(id) {
     if (markProbes[id]) return;
     var im = new Image(); markProbes[id] = 'loading';
@@ -146,7 +159,7 @@
       markProbes[id] = 'bad';
       Array.prototype.forEach.call(document.querySelectorAll('[data-mark="' + id + '"]'), function (el) { el.className += ' is-bad'; });
     };
-    im.src = ICONS + id + '.svg';
+    im.src = markUrl(id);
   }
   /* Optical placement is identical for the CSS mask and the image fallback. */
   function markHtml(id, w, h, size) {
@@ -158,7 +171,7 @@
     } else st = 'width:' + w + 'px;height:' + h + 'px;left:0;top:0;object-fit:contain';
     probeMark(id);
     return '<span class="mark' + (markProbes[id] === 'bad' ? ' is-bad' : '') + '" data-mark="' + id + '" style="width:' + w + 'px;height:' + h + 'px">'
-      + (maskSupport ? '<span class="mk" style="' + st + ';-webkit-mask-image:url(' + ICONS + id + '.svg);mask-image:url(' + ICONS + id + '.svg)"></span>' : '<img alt="" src="' + ICONS + id + '.svg" style="' + st + '">') + '</span>';
+      + (maskSupport ? '<span class="mk' + (CUSTOM_MARKS[id] ? ' is-custom' : '') + '" style="' + st + ';-webkit-mask-image:url(' + markUrl(id) + ');mask-image:url(' + markUrl(id) + ')"></span>' : '<img alt="" src="' + markUrl(id) + '" style="' + st + (CUSTOM_MARKS[id] ? ';object-fit:contain' : '') + '">') + '</span>';
   }
   function appMark(a, w, h, size) {
     if (a.mark && (maskSupport || S.c.bg !== 'light')) return markHtml(a.brand || a.id, w, h, size);
@@ -1906,7 +1919,7 @@
       setHTML(el.list, menuItems(t).map(function (m) {
         var focus = m.id === t.f.id, chips = '';
         if (m.icons) {
-          chips = '<span class="menu-icons">' + INPUT_ICONS.map(function (ic, i) {
+          chips = '<span class="menu-icons' + (INPUT_ICONS.length > 4 ? ' is-many' : '') + '">' + INPUT_ICONS.map(function (ic, i) {
             return '<button type="button" tabindex="-1" class="menu-icon' + (focus && i === t.f.c ? ' is-focus' : '') + (ic === a.brand ? ' is-chosen' : '') + '" data-z="item" data-i="' + i + '" data-id="icon" data-action="menu.icon.' + ic + '">'
               + markHtml(ic, 56, 44, 40) + '<span class="menu-icon-name">' + ICON_NAMES[ic] + '</span></button>';
           }).join('') + '</span>';

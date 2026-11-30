@@ -12,6 +12,7 @@ try {
   $model = Connect-Tv
   if ($NurPruefen) {
     Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
+    Copy-OwnerIcons
     if (Repair-CleanFrameHome) { Remove-OtherLaunchers; Repair-CleanFrameHome | Out-Null }
     $systemHome = Get-SystemHome
     Write-Host ('  System-Startbildschirm: ' + $systemHome)
@@ -55,6 +56,7 @@ try {
     if ($out -notmatch 'Success') { throw ('Installation fehlgeschlagen: ' + $out) }
     if (-not $hadApp) { Remember ('app|' + $script:App) }
     Write-Host '  CleanFrame ist installiert.' -ForegroundColor Green
+    Copy-OwnerIcons
   }
 
   # 2/3 Entrümpeln

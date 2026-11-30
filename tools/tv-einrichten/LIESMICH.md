@@ -25,6 +25,8 @@ Das LAN-Kabel bleibt danach dran. Willst du später doch WLAN: in den Einstellun
 - **Standard nein:** YouTube Music; Google Assistant (Mikrofon-Taste); TCL-Analysedienst `ttvs` (damit kommen auch keine Firmware-Updates mehr).
 - **Bleibt:** HDMI/Live-TV, Eingangsauswahl, Fernbedienung, Play Store, Chromecast und Game Bar (für Konsolen).
 
+**Eigene Icons:** Weiße PNG-Dateien mit transparentem Hintergrund im Ordner `Icons` (z. B. `playstation.png`, `switch.png`) kopiert das Skript bei jedem Lauf auf den Fernseher. In CleanFrame stehen sie dann ganz vorn in der Icon-Auswahl (OK lange auf einer HDMI-Kachel halten). Eingänge, die PlayStation oder Switch heißen, bekommen sie automatisch. Die Icons gehören nicht zur App und landen nicht auf GitHub.
+
 **Gut zu wissen:** Der Google-TV-Startbildschirm ist abgeschaltet, nicht gelöscht. Die Netflix-/YouTube-Tasten der Fernbedienung können dadurch ausfallen; die Apps öffnest du dann über CleanFrame. „Google TV Home“ in CleanFrame meldet, dass er abgeschaltet ist. `Rueckgaengig.bat` stellt alles wieder her.
 
 **Technik:** Google TV Home und die Google-TV-Einrichtung (sie hat einen eigenen Ersatz-Startbildschirm) werden abgeschaltet, nicht gelöscht, und CleanFrame als Startbildschirm des Systems eingetragen. Das erledigt ein kleines Skript direkt auf dem Fernseher, damit ein Abbruch der WLAN-Verbindung es nicht unterbrechen kann; es prüft Androids eigene Startbildschirm-Auswahl und stellt bei einem Fehler alles selbst zurück. `Rueckgaengig.bat` schaltet alles wieder ein (dafür muss der PC den Fernseher erreichen, also WLAN verbunden).

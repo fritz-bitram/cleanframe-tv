@@ -54,6 +54,13 @@ function fakeBridge() {
     },
     openHome: () => { calls.push(['openHome']); return reply({ ok: true }); },
     homeAvailable: () => reply({ available: window.__homeAvailable === true }),
+    // A stand-in for an icon the owner copied to the TV (no brand artwork in this repository).
+    customIcons: () => {
+      const c = document.createElement('canvas'); c.width = 64; c.height = 48;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.beginPath(); x.ellipse(32, 24, 30, 22, 0, 0, Math.PI * 2); x.fill();
+      return reply([{ id: 'c-playstation', name: 'playstation', url: c.toDataURL('image/png'), metrics: { n: 240, x: 3, y: 30, w: 234, h: 180, fill: 0.78 } },
+        { id: 'BAD id', url: 'javascript:alert(1)', metrics: {} }]);
+    },
     setIcon: raw => {
       const req = JSON.parse(raw); calls.push(['setIcon', req.input, req.icon]);
       const item = inputs.find(i => i.id === req.input);
@@ -97,7 +104,8 @@ try {
   check('Art Mode is hidden without a native Art app', JSON.stringify(controls) === JSON.stringify(['util.apps', 'util.settings']), controls);
   const tile = await page.locator('#track .tile').nth(3).textContent();
   check('HDMI tile shows its custom name', /PlayStation/.test(tile), tile);
-  check('PlayStation input gets the console icon', await page.locator('#track .tile').nth(3).locator('[data-mark="console"]').count() === 1);
+  check('PlayStation input gets the owner\'s PlayStation icon', await page.locator('#track .tile').nth(3).locator('[data-mark="c-playstation"] .mk.is-custom').count() === 1);
+  check('Invalid custom icons are ignored', await page.evaluate(() => JSON.stringify(FrameDevice.customIcons().map(c => c.id))) === '["c-playstation"]');
   check('Unnamed input keeps the HDMI icon', await page.locator('#track .tile').nth(4).locator('[data-mark="hdmi"]').count() === 1);
   check('Google TV layout is active', await page.evaluate(() => document.querySelector('.stage').classList.contains('p-android')));
   const dock = await page.evaluate(() => { const r = document.querySelector('#track .tile').getBoundingClientRect(); return Math.round(r.bottom); });
@@ -126,13 +134,13 @@ try {
   await page.waitForTimeout(50);
   actions = await page.evaluate(() => window.ShoreQA.actions());
   check('Inputs lists each input with its icon', ['input.1', 'input.2', 'input.3'].every(a => actions.indexOf(a) >= 0) && actions.indexOf('inputs.names') < 0 &&
-    await page.locator('#appearanceRows [data-mark="console"]').count() === 1, actions);
+    await page.locator('#appearanceRows [data-mark="c-playstation"]').count() === 1, actions);
   s = await state();
   check('Inputs focuses the first input, not Back', s.focusAction === 'input.1', s.focusAction);
   await page.screenshot({ path: out + 'settings-inputs.png' });
   s = await page.evaluate(() => window.ShoreQA.activate('input.2'));
   actions = await page.evaluate(() => window.ShoreQA.actions());
-  check('OK on an input opens its menu', s && s.view === 'menu' && ['menu.open', 'menu.rename', 'menu.icon.console', 'menu.icon.pc', 'menu.remove'].every(a => actions.indexOf(a) >= 0), actions);
+  check('OK on an input opens its menu', s && s.view === 'menu' && ['menu.open', 'menu.rename', 'menu.icon.c-playstation', 'menu.icon.console', 'menu.icon.pc', 'menu.remove'].every(a => actions.indexOf(a) >= 0), actions);
   await page.screenshot({ path: out + 'menu-input.png' });
   await page.evaluate(() => window.ShoreQA.activate('menu.rename'));
   await page.waitForTimeout(150);
@@ -146,6 +154,13 @@ try {
   check('Choosing an icon saves it', (await calls()).some(c => c[0] === 'setIcon' && c[1] === 'com.tcl.tvinput/.HdmiService/HW3' && c[2] === 'pc') &&
     s.appRecords.some(r => r.id === 'hdmi.2' && r.brand === 'pc'), [await calls(), s.appRecords]);
   check('The chosen icon is marked', await page.locator('.menu-icon.is-chosen [data-mark="pc"]').count() === 1);
+  check('The owner\'s icon comes first and is named', await page.evaluate(() => { const b = document.querySelector('.menu-icon'); return b.getAttribute('data-action') + '|' + b.textContent; }) === 'menu.icon.c-playstation|PlayStation');
+  await page.evaluate(() => window.ShoreQA.activate('menu.icon.c-playstation'));
+  await page.waitForTimeout(50);
+  s = await state();
+  check('The owner\'s icon can be chosen for any input', s.appRecords.some(r => r.id === 'hdmi.2' && r.brand === 'c-playstation'), s.appRecords);
+  await page.evaluate(() => window.ShoreQA.activate('menu.icon.pc'));
+  await page.waitForTimeout(50);
   s = await page.evaluate(() => window.ShoreQA.nav('back'));
   await page.waitForTimeout(50);
   const inputsText = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
@@ -242,7 +257,7 @@ try {
   await fresh.waitForFunction(() => window.ShoreQA && window.ShoreQA.ready(), null, { timeout: 15000 });
   s = await fresh.evaluate(() => window.ShoreQA.state());
   check('First start shows installed apps and connected HDMI inputs', JSON.stringify(s.home) === JSON.stringify(['netflix', 'youtube', 'hdmi.1', 'hdmi.2']), s.home);
-  check('First start saves HDMI names for the next start', s.appRecords.some(r => r.id === 'hdmi.1' && r.name === 'PlayStation' && r.brand === 'console'), s.appRecords);
+  check('First start saves HDMI names for the next start', s.appRecords.some(r => r.id === 'hdmi.1' && r.name === 'PlayStation' && r.brand === 'c-playstation'), s.appRecords);
   await fresh.screenshot({ path: out + 'home-first-start.png' });
   check('First start has no page errors', freshErrors.length === 0, freshErrors);
 

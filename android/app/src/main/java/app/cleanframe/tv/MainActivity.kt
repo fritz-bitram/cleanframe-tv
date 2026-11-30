@@ -63,6 +63,7 @@ class MainActivity : Activity() {
             addJavascriptInterface(TvBridge(this@MainActivity, iconDir) { script -> post { evaluateJavascript(script, null) } }, "CleanFrameAndroid")
         }
         setContentView(web)
+        getExternalFilesDir("icons") // The setup script copies the owner's own input icons here.
         web.loadUrl("https://$ORIGIN_HOST/assets/index.html")
         web.requestFocus()
     }

@@ -682,3 +682,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000}
 .p-android .settings-group+.settings-group{margin-top:6px}
 .p-android .settings-group-name{font-size:36px;line-height:44px}
 .p-android .settings-group-value{font-size:24px;line-height:30px}
+/* The owner's own icons are bitmaps of any shape: contained in the measured square, never stretched. */
+.mark .mk.is-custom{-webkit-mask-size:contain;mask-size:contain;-webkit-mask-position:center;mask-position:center}
+.menu-icons.is-many .menu-icon{width:106px}
+.menu-icons.is-many .menu-icon+.menu-icon{margin-left:4px}
+.menu-icons.is-many .menu-icon-name{font-size:18px;letter-spacing:-.2px;white-space:nowrap}

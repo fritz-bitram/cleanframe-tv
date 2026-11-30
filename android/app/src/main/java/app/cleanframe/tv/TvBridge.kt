@@ -10,6 +10,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.RectF
+import android.util.Base64
 import android.graphics.Canvas
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
@@ -106,7 +109,7 @@ class TvBridge(
     fun setIcon(request: String): String = guard {
         val req = JSONObject(request)
         val icon = req.getString("icon")
-        if (icon !in INPUT_ICONS) return@guard error("Unknown icon.")
+        if (icon !in INPUT_ICONS && customIconFiles().none { it.first == icon }) return@guard error("Unknown icon.")
         val tim = inputManager() ?: return@guard error("This TV does not report its inputs.")
         val info = hdmiPorts(tim).firstOrNull { it.id == req.getString("input") }
             ?: return@guard error("This HDMI input is no longer available.")
@@ -144,6 +147,59 @@ class TvBridge(
                 JSONObject.quote(reply) + "," + JSONObject.quote(json.toString()) + ")")
         }
         ok()
+    }
+
+    /**
+     * The owner's own input icons: white PNG or WebP files the setup script copies into
+     * Android/data/app.cleanframe.tv/files/icons (never bundled in the app). Each comes with the
+     * same ink metrics the bundled marks use, so it sits optically like the others.
+     */
+    @JavascriptInterface
+    fun customIcons(): String = guard {
+        val out = JSONArray()
+        customIconFiles().forEach { (id, file) ->
+            val bitmap = BitmapFactory.decodeFile(file.path) ?: return@forEach
+            val metrics = inkMetrics(bitmap) ?: return@forEach
+            val type = if (file.extension.equals("webp", true)) "webp" else "png"
+            out.put(JSONObject().put("id", id)
+                .put("name", file.nameWithoutExtension)
+                .put("url", "data:image/$type;base64," + Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+                .put("metrics", metrics))
+        }
+        out.toString()
+    }
+
+    private fun customIconFiles(): List<Pair<String, File>> {
+        val dir = activity.getExternalFilesDir("icons") ?: return emptyList()
+        return (dir.listFiles() ?: emptyArray())
+            .filter { it.isFile && it.length() in 1..MAX_ICON_BYTES && it.extension.lowercase() in setOf("png", "webp") }
+            .sortedBy { it.name.lowercase() }
+            .mapNotNull { f -> ("c-" + f.nameWithoutExtension.lowercase()).takeIf { CUSTOM_ICON.matches(it) }?.let { it to f } }
+            .distinctBy { it.first }
+            .take(MAX_CUSTOM_ICONS)
+    }
+
+    /** Visible ink of an icon drawn centred into a 240 px square (as scripts/build-icon-metrics.mjs). */
+    private fun inkMetrics(source: Bitmap): JSONObject? {
+        val n = 240
+        val square = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
+        val k = minOf(n.toFloat() / source.width, n.toFloat() / source.height)
+        val w = source.width * k
+        val h = source.height * k
+        Canvas(square).drawBitmap(source, null, RectF((n - w) / 2, (n - h) / 2, (n + w) / 2, (n + h) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        val pixels = IntArray(n * n)
+        square.getPixels(pixels, 0, n, 0, 0, n, n)
+        square.recycle()
+        var left = n; var top = n; var right = -1; var bottom = -1; var ink = 0.0
+        for (y in 0 until n) for (x in 0 until n) {
+            val alpha = pixels[y * n + x] ushr 24
+            ink += alpha / 255.0
+            if (alpha > 40) { if (x < left) left = x; if (x > right) right = x; if (y < top) top = y; if (y > bottom) bottom = y }
+        }
+        if (right < left || bottom < top) return null
+        val width = right - left + 1
+        val height = bottom - top + 1
+        return JSONObject().put("n", n).put("x", left).put("y", top).put("w", width).put("h", height).put("fill", ink / (width * height))
     }
 
     /** Whether a package is installed and whether the owner can remove it (pre-installed apps cannot). */
@@ -301,6 +357,9 @@ class TvBridge(
         const val ICON_PX = 160
         const val MAX_NAME = 40
         val INPUT_ICONS = setOf("console", "handheld", "hdmi", "pc")
+        val CUSTOM_ICON = Regex("^c-[a-z0-9-]{1,32}$")
+        const val MAX_CUSTOM_ICONS = 8
+        const val MAX_ICON_BYTES = 512L * 1024
         val PACKAGE = Regex("^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+$")
         val REPLY = Regex("^r[0-9]{1,9}$")
     }

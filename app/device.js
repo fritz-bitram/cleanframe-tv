@@ -163,11 +163,28 @@
       return { value: data };
     }
     function later(done, err, value) { setTimeout(function () { done(err, value); }, 0); }
-    var ICONS = ['console', 'handheld', 'hdmi', 'pc'];
+    var ICONS = ['console', 'handheld', 'hdmi', 'pc'], customList = null;
+    /* The owner's own icons on the TV (c-playstation.png -> "c-playstation"), read once per start. */
+    function customIcons() {
+      var res;
+      if (customList) return customList;
+      res = call('customIcons');
+      customList = (!res.error && Array.isArray(res.value) ? res.value : []).filter(function (c) {
+        var m = c && c.metrics;
+        return c && /^c-[a-z0-9-]{1,32}$/.test(c.id) && /^data:image\/(png|webp);base64,[A-Za-z0-9+\/=]+$/.test(c.url) && m &&
+          [m.n, m.x, m.y, m.w, m.h, m.fill].every(function (v) { return typeof v === 'number' && isFinite(v); }) && m.w > 0 && m.h > 0;
+      }).map(function (c) { return { id: c.id, url: c.url, metrics: c.metrics, name: typeof c.name === 'string' ? c.name.slice(0, 32) : c.id.slice(2) }; });
+      return customList;
+    }
+    function hasIcon(id) { return ICONS.indexOf(id) >= 0 || customIcons().some(function (c) { return c.id === id; }); }
+    function own(id) { return hasIcon(id) ? id : null; }
     /* Without a chosen icon, the input's name suggests one ("Ps5" -> console, "Switch" -> handheld). */
     function guessIcon(name) {
-      if (/\b(ps ?[2-5]|playstation|xbox|console|konsole)\b/i.test(name)) return 'console';
-      if (/\b(switch|steam ?deck|handheld|nintendo)\b/i.test(name)) return 'handheld';
+      if (/\b(ps ?[2-5]|playstation)\b/i.test(name)) return own('c-playstation') || 'console';
+      if (/\b(switch|nintendo)\b/i.test(name)) return own('c-switch') || own('c-nintendo') || 'handheld';
+      if (/\b(xbox)\b/i.test(name)) return own('c-xbox') || 'console';
+      if (/\b(console|konsole)\b/i.test(name)) return 'console';
+      if (/\b(steam ?deck|handheld)\b/i.test(name)) return 'handheld';
       if (/\b(pc|computer|laptop|mac|rechner)\b/i.test(name)) return 'pc';
       return 'hdmi';
     }
@@ -189,7 +206,7 @@
         used[n] = true;
         var name = (typeof raw.name === 'string' && raw.name.replace(/^\s+|\s+$/g, '')) || label || 'HDMI ' + n;
         list.push({ number: n, inputId: raw.id, label: label || 'HDMI ' + n, name: name,
-          icon: ICONS.indexOf(raw.icon) >= 0 ? raw.icon : guessIcon(name),
+          icon: hasIcon(raw.icon) ? raw.icon : guessIcon(name),
           connected: raw.connected !== false, active: !!raw.active });
       });
       list.sort(function (a, b) { return a.number - b.number; });
@@ -243,7 +260,7 @@
     function setSourceIcon(port, icon, done) {
       var input = inputFor(port), res;
       if (input.error) { later(done, input.error); return; }
-      if (ICONS.indexOf(icon) < 0) { later(done, { message: 'Unknown icon.' }); return; }
+      if (!hasIcon(icon)) { later(done, { message: 'Unknown icon.' }); return; }
       res = call('setIcon', JSON.stringify({ input: input.value.inputId, icon: icon }));
       later(done, res.error || null);
     }
@@ -285,7 +302,7 @@
       sources: function (done) { var res = readInputs(); later(done, res.error || null, res.error ? undefined : res.value); },
       setSource: setSourceA, cancelSource: function () {}, renameSource: renameSource, defaultHome: defaultHome,
       setSourceIcon: setSourceIcon, remoteKeys: remoteKeys, learnKey: learnKey,
-      appState: appState, appInfo: appInfo, uninstall: uninstall,
+      appState: appState, appInfo: appInfo, uninstall: uninstall, customIcons: customIcons,
       platform: { id: 'android', name: 'TV', home: 'Google TV Home', homeLine: 'Open the Google TV Home screen', summary: 'TV settings and remote buttons',
         /* The owner's own photos plus three of the bundled ones. */
         wallpapers: ['glacier', 'mossfield', 'blossom', 'alpine', 'summit', 'valley'],
