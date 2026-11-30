@@ -1,4 +1,4 @@
-﻿# Gemeinsame Funktionen für entruempeln.ps1 und rueckgaengig.ps1 (Windows PowerShell 5.1+)
+﻿# Gemeinsame Funktionen für einrichten.ps1 und rueckgaengig.ps1 (Windows PowerShell 5.1+)
 # 'Continue': adb writes harmless status lines to stderr, which 'Stop' would turn into aborts.
 $ErrorActionPreference = 'Continue'
 $script:Here = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -147,18 +147,28 @@ function Invoke-Debloat([switch]$Probelauf) {
 $script:App = 'app.cleanframe.tv'
 $script:Guard = 'app.cleanframe.tv/app.cleanframe.tv.HomeGuard'
 
-# Presses Home on the TV and reports whether CleanFrame ends up in front.
+# The activity that is in front on the TV right now.
 function Get-Front {
   return Invoke-Adb shell "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 1"
 }
 
-# Presses Home on the TV and reports whether CleanFrame ends up in front.
+# How often HomeGuard has opened CleanFrame so far (from CleanFrame's own log; ASCII pattern on purpose).
+function Get-GuardOpens {
+  $n = Invoke-Adb shell "grep -c 'CleanFrame ge' /sdcard/Android/data/$($script:App)/files/homeguard.log 2>/dev/null"
+  if ($n -match '^\d+$') { return [int]$n } else { return 0 }
+}
+
+# Presses Home on the TV. Passes only if HomeGuard really stepped in AND CleanFrame is in front,
+# so a Home key that does nothing cannot pass by accident.
 function Test-HomeKey {
+  $before = Get-GuardOpens
   Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
   Start-Sleep -Seconds 4
   $top = Get-Front
+  $after = Get-GuardOpens
   Write-Host ('  Vorne nach Home-Taste: ' + $top)
-  return ($top -match 'app\.cleanframe\.tv')
+  Write-Host ('  Startbildschirm-Dienst hat eingegriffen: ' + $(if ($after -gt $before) { 'ja' } else { 'nein' }))
+  return (($top -match 'app\.cleanframe\.tv') -and ($after -gt $before))
 }
 
 # Saves what the TV shows right now as a PNG in this folder (for Claude to look at).
@@ -188,7 +198,6 @@ function Wait-TvBack {
 }
 
 # Everything Claude needs to see in the log when the start screen does not behave.
-# Everything Claude needs to see in the log when the start screen does not behave.
 function Show-HomeState([string]$Name = 'zustand') {
   Step 'Zustand (für die Fehlersuche)'
   Write-Host ('CleanFrame: ' + (Invoke-Adb shell "dumpsys package $($script:App) | grep versionName | head -n 1"))
@@ -203,7 +212,6 @@ function Show-HomeState([string]$Name = 'zustand') {
   Save-Screenshot $Name
 }
 
-# Turns the start-screen service on (again) and checks it with a real Home key press.
 # Turns the start-screen service on (again) and checks it with a real Home key press.
 function Enable-HomeGuard {
   # Lets CleanFrame switch its own service back on if the TV turns it off at a restart.
