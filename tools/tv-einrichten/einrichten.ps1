@@ -69,16 +69,25 @@ try {
   Save-Screenshot 'cleanframe'
   if (-not (Ask-YesNo 'Siehst du CleanFrame (Foto, Uhr, App-Kacheln)?' $true)) {
     Write-Host 'Dann bleibt der Google-TV-Startbildschirm.' -ForegroundColor Yellow
-  } elseif (Ask-YesNo 'Soll die Home-Taste künftig CleanFrame öffnen?' $true) {
-    $guard = Enable-HomeGuard
+  } else {
     Write-Host ''
-    Write-Host 'Damit auch nach einem Neustart nur noch CleanFrame erscheint, wird der Google-TV-Startbildschirm abgeschaltet (nicht gelöscht).'
+    Write-Host 'Damit nur noch CleanFrame erscheint (auch nach jedem Neustart), wird der Google-TV-Startbildschirm abgeschaltet (nicht gelöscht).'
     Write-Host 'Folgen: Google-TV-Startseite mit Empfehlungen und Werbung ist weg. Die Netflix-/YouTube-Tasten der Fernbedienung können danach ausfallen.'
-    Write-Host 'Alles lässt sich mit Rueckgaengig.bat zurücknehmen. Klappt die Prüfung nicht, stellt das Skript Google TV sofort selbst wieder her.'
-    $real = $false
-    if (Ask-YesNo 'Google-TV-Startbildschirm abschalten und CleanFrame zum einzigen Startbildschirm machen?' $true) { $real = Set-CleanFrameHome }
-    Show-HomeState 'vor-neustart'
-    if (($guard -or $real) -and (Ask-YesNo 'Fernseher jetzt neu starten?' $true)) { Test-AfterRestart | Out-Null }
+    Write-Host 'Das Skript prüft alles selbst, auch nach einem Neustart. Klappt etwas nicht, stellt es Google TV sofort wieder her.'
+    if (Ask-YesNo 'CleanFrame zum einzigen Startbildschirm machen?' $true) {
+      if (Set-CleanFrameHome) {
+        Show-HomeState 'vor-neustart'
+        Write-Host ''
+        Write-Host 'Jetzt der echte Test: Der Fernseher startet neu, das Skript prüft danach selbst (ca. 2 Minuten).'
+        if (Ask-YesNo 'Fernseher jetzt neu starten?' $true) { Test-AfterRestart | Out-Null }
+      } else {
+        # Fallback: the start-screen service pulls CleanFrame forward; TCL switches it off at each restart.
+        Write-Host ''
+        Write-Host 'Ausweichlösung bis zum nächsten Neustart: Startbildschirm-Dienst (TCL schaltet ihn beim Neustart ab).' -ForegroundColor Yellow
+        Enable-HomeGuard | Out-Null
+        Show-HomeState 'ausweich'
+      }
+    }
   }
 
   Step 'Fertig'
