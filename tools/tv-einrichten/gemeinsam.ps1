@@ -357,3 +357,25 @@ function Set-CleanFrameHome {
   Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
   return $false
 }
+
+# LAN mode: wireless debugging only works over Wi-Fi. While still on Wi-Fi, switch adb to the
+# classic port 5555 (works on cable too, until the next restart), then move the TV to the cable.
+function Switch-ToLan {
+  Step 'Umstieg auf LAN-Kabel'
+  Invoke-Adb tcpip 5555 | Out-Null
+  Start-Sleep -Seconds 3
+  Write-Host 'Jetzt am Fernseher:'
+  Write-Host '  1. LAN-Kabel einstecken.'
+  Write-Host '  2. Einstellungen > Netzwerk und Internet > WLAN AUSschalten.'
+  Write-Host '  3. Dort die IP-Adresse der Kabelverbindung ablesen (z. B. 192.168.178.70).'
+  while ($true) {
+    $ip = (Read-Host 'IP-Adresse der Kabelverbindung').Trim()
+    $out = (& $script:Adb connect ($ip + ':5555') 2>&1 | Out-String).Trim()
+    Write-Host $out
+    if ($out -match 'connected to') { $script:Serial = $ip + ':5555'; break }
+    Write-Host 'Nicht erreichbar. IP prüfen (Kabel steckt, WLAN aus?) und erneut eingeben.' -ForegroundColor Yellow
+  }
+  $wifi = Invoke-Adb shell cmd wifi status
+  if ($wifi -notmatch 'Wifi is (disabled|not connected)') { throw 'Das WLAN ist noch verbunden. Bitte am Fernseher ausschalten und TV-einrichten-LAN.bat erneut starten.' }
+  Write-Host '  Verbunden über Kabel, WLAN ist aus.' -ForegroundColor Green
+}

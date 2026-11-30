@@ -1,6 +1,6 @@
 ﻿# Fernseher einrichten: CleanFrame installieren, entrümpeln, CleanFrame als Startbildschirm.
 # Alles umkehrbar mit Rueckgaengig.bat.
-param([switch]$Probelauf, [switch]$NurPruefen)
+param([switch]$Probelauf, [switch]$NurPruefen, [switch]$Lan)
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'gemeinsam.ps1')
 
 $ApkUrl = 'https://github.com/fritz-bitram/cleanframe-tv/releases/latest/download/CleanFrame.apk'
@@ -10,6 +10,7 @@ try {
   Write-Host '=== Fernseher einrichten: CleanFrame + entrümpeln ===' -ForegroundColor Cyan
   if ($Probelauf) { Write-Host 'PROBELAUF: Es wird nichts geändert.' -ForegroundColor Yellow }
   $model = Connect-Tv
+  if ($Lan) { Switch-ToLan }
   if ($NurPruefen) {
     Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
     $systemHome = Get-SystemHome
@@ -79,7 +80,11 @@ try {
         Show-HomeState 'vor-neustart'
         Write-Host ''
         Write-Host 'Jetzt der echte Test: Der Fernseher startet neu, das Skript prüft danach selbst (ca. 2 Minuten).'
-        if (Ask-YesNo 'Fernseher jetzt neu starten?' $true) { Test-AfterRestart | Out-Null }
+        if ($Lan) {
+          # Over cable adb ends with the restart, so the result is checked here: Android's own Home lookup
+          # above is exactly what it uses when it starts.
+          Write-Host 'Geprüft wie beim Start des Fernsehers. Starte den Fernseher jetzt selbst neu (Fernbedienung: Ein/Aus lange drücken > Neu starten).' -ForegroundColor Green
+        } elseif (Ask-YesNo 'Fernseher jetzt neu starten?' $true) { Test-AfterRestart | Out-Null }
       } else {
         # Fallback: the start-screen service pulls CleanFrame forward; TCL switches it off at each restart.
         Write-Host ''
