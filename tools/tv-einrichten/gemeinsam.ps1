@@ -147,6 +147,11 @@ function Invoke-Debloat([switch]$Probelauf) {
 $script:App = 'app.cleanframe.tv'
 $script:Guard = 'app.cleanframe.tv/app.cleanframe.tv.HomeGuard'
 
+# True only if the TV really answers right now.
+function Test-Connected {
+  return ((Invoke-Adb shell echo verbunden) -match '^verbunden$')
+}
+
 # The activity that is in front on the TV right now.
 function Get-Front {
   return Invoke-Adb shell "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -n 1"
@@ -200,6 +205,7 @@ function Wait-TvBack {
 # Everything Claude needs to see in the log when the start screen does not behave.
 function Show-HomeState([string]$Name = 'zustand') {
   Step 'Zustand (für die Fehlersuche)'
+  if (-not (Test-Connected)) { Write-Host 'Fernseher gerade nicht erreichbar (z. B. WLAN getrennt): Zustand nicht lesbar.' -ForegroundColor Yellow; return }
   Write-Host ('CleanFrame: ' + (Invoke-Adb shell "dumpsys package $($script:App) | grep versionName | head -n 1"))
   Write-Host ('Recht Einstellungen: ' + (Invoke-Adb shell "dumpsys package $($script:App) | grep WRITE_SECURE_SETTINGS | head -n 1"))
   Write-Host ('Dienst eingetragen: ' + (Invoke-Adb shell settings get secure enabled_accessibility_services))
@@ -209,7 +215,8 @@ function Show-HomeState([string]$Name = 'zustand') {
   Write-Host ('Vorne: ' + (Get-Front))
   Write-Host ('System-Startbildschirm: ' + (Get-SystemHome))
   Write-Host ('Startbildschirm-Rolle: ' + (Invoke-Adb shell cmd role get-role-holders --user 0 android.app.role.HOME))
-  Write-Host ('Google TV Home: ' + (Invoke-Adb shell "pm list packages -d | grep -c $($script:GoogleHome)" | ForEach-Object { if ($_ -eq '1') { 'abgeschaltet' } else { 'aktiv' } }))
+  $off = Get-PackageSet @('-d')
+  Write-Host ('Google TV Home: ' + $(if ($off[$script:GoogleHome]) { 'abgeschaltet' } else { 'aktiv' }) + ', Google-TV-Einrichtung: ' + $(if ($off[$script:SetupApp]) { 'abgeschaltet' } else { 'aktiv' }))
   Write-Host 'CleanFrame-Protokoll (letzte Einträge):'
   Write-Host (Invoke-Adb shell "tail -n 40 /sdcard/Android/data/$($script:App)/files/homeguard.log 2>/dev/null")
   Save-Screenshot $Name
@@ -272,9 +279,11 @@ $script:HomeUndo = $null
 function Undo-CleanFrameHome {
   $u = $script:HomeUndo
   if (-not $u) { return }
+  if (-not (Test-Connected)) { Write-Host '  Keine Verbindung zum Fernseher: nichts zurückgestellt.' -ForegroundColor Yellow; return }
   foreach ($pkg in $u.Packages) { Invoke-Adb shell pm enable $pkg | Out-Null }
   if ($u.OldRole) { Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $u.OldRole | Out-Null }
-  Write-Host '  Google TV Home ist wiederhergestellt.' -ForegroundColor Yellow
+  if ((Get-SystemHome) -like "$($script:GoogleHome)/*") { Write-Host '  Google TV Home ist wiederhergestellt (geprüft).' -ForegroundColor Yellow }
+  else { Write-Host ('  Zurückstellen nicht bestätigt, Startbildschirm ist: ' + (Get-SystemHome)) -ForegroundColor Yellow }
 }
 
 
@@ -380,15 +389,44 @@ function Set-CleanFrameHome {
     Write-Host '  CleanFrame wurde nicht Startbildschirm. Der Fernseher hat Google TV selbst wiederhergestellt.' -ForegroundColor Yellow
     return $false
   }
+  # result=ok: the TV itself confirmed that Android now chooses CleanFrame as Home (the lookup used
+  # at every start). A dropped PC link afterwards is the planned case (Wi-Fi belonged to the setup app).
+  Write-Host '  Vom Fernseher geprüft: Android wählt CleanFrame als Startbildschirm, auch beim Neustart.' -ForegroundColor Green
   Start-Sleep -Seconds 3
-  $front = Get-Front
-  Write-Host ('  Vorne: ' + $front)
-  if ($front -match 'app\.cleanframe\.tv') {
-    Write-Host '  Geprüft: CleanFrame ist der Startbildschirm des Systems.' -ForegroundColor Green
-    return $true
+  if (-not (Test-Connected)) {
+    Write-Host '  Danach ist die PC-Verbindung abgerissen (WLAN getrennt) – das ist eingeplant, kein Fehler.'
+    return $null
   }
-  Write-Host '  CleanFrame ist nicht vorne. Stelle Google TV wieder her ...' -ForegroundColor Yellow
-  Undo-CleanFrameHome
-  Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
-  return $false
+  $front = Get-Front
+  if ($front -notmatch 'app\.cleanframe\.tv') { Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null; Start-Sleep -Seconds 3; $front = Get-Front }
+  Write-Host ('  Vorne: ' + $front)
+  return $true
+}
+
+# Other installed Home apps (e.g. Projectivy) can make Android ask again which Home to use after an
+# app is installed or updated. Offer to remove user-installed ones; system ones are left alone.
+function Remove-OtherLaunchers {
+  $userApps = Get-PackageSet @('-3')
+  $homes = @((Invoke-Adb shell cmd package query-activities --components -a android.intent.action.MAIN -c android.intent.category.HOME) -split "`r?`n" |
+    ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+/\S+$' } | ForEach-Object { $_.Split('/')[0] } | Select-Object -Unique)
+  foreach ($pkg in $homes) {
+    if ($pkg -eq $script:App -or -not $userApps[$pkg]) { continue }
+    $name = if ($pkg -eq 'com.spocky.projengmenu') { 'Projectivy Launcher' } else { $pkg }
+    Write-Host ('  Weiterer Startbildschirm installiert: ' + $name)
+    if (Ask-YesNo "$name deinstallieren? (Sonst kann Android später fragen, welcher Startbildschirm gelten soll. Neu installierbar über den Play Store.)" $true) {
+      Write-Host ('  ' + (Invoke-Adb uninstall $pkg))
+    }
+  }
+}
+
+# If Google TV Home is off but Android does not resolve CleanFrame (e.g. after another Home app was
+# installed), register CleanFrame again.
+function Repair-CleanFrameHome {
+  if ((Get-SystemHome) -match '^app\.cleanframe\.tv/') { return $true }
+  $disabled = Get-PackageSet @('-d')
+  if (-not $disabled[$script:GoogleHome]) { return $false }
+  Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $script:App | Out-Null
+  Invoke-Adb shell cmd package set-home-activity --user 0 "$($script:App)/.MainActivity" | Out-Null
+  Start-Sleep -Seconds 2
+  return ((Get-SystemHome) -match '^app\.cleanframe\.tv/')
 }

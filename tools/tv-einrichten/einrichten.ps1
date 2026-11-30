@@ -12,6 +12,7 @@ try {
   $model = Connect-Tv
   if ($NurPruefen) {
     Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
+    if (Repair-CleanFrameHome) { Remove-OtherLaunchers; Repair-CleanFrameHome | Out-Null }
     $systemHome = Get-SystemHome
     Write-Host ('  System-Startbildschirm: ' + $systemHome)
     if ($systemHome -match '^app\.cleanframe\.tv/') {
@@ -75,6 +76,7 @@ try {
     Write-Host 'Folgen: Google-TV-Startseite mit Empfehlungen und Werbung ist weg. Die Netflix-/YouTube-Tasten der Fernbedienung können danach ausfallen.'
     Write-Host 'Das Skript prüft alles selbst, auch nach einem Neustart. Klappt etwas nicht, stellt es Google TV sofort wieder her.'
     if (Ask-YesNo 'CleanFrame zum einzigen Startbildschirm machen?' $true) {
+      Remove-OtherLaunchers
       $real = Set-CleanFrameHome
       if ($real -eq $true) {
         Show-HomeState 'vor-neustart'
@@ -82,8 +84,10 @@ try {
         Write-Host 'Jetzt der echte Test: Der Fernseher startet neu, das Skript prüft danach selbst, falls er erreichbar bleibt.'
         if (Ask-YesNo 'Fernseher jetzt neu starten?' $true) { Test-AfterRestart | Out-Null }
       } elseif ($null -eq $real) {
-        Write-Host 'Fertig auf dem Fernseher. Weitere Prüfungen vom PC aus gehen erst wieder, wenn das WLAN verbunden ist.'
-      } else {
+        Write-Host ''
+        Write-Host 'FERTIG. Am Fernseher: Home drücken (CleanFrame erscheint), dann einmal neu starten (Ein/Aus lange drücken > Neu starten).' -ForegroundColor Green
+        Write-Host 'Zum Nachprüfen später: WLAN am Fernseher neu verbinden, Kabelloses Debugging an, Pruefen.bat.'
+      } elseif (Test-Connected) {
         # Fallback: the start-screen service pulls CleanFrame forward; TCL switches it off at each restart.
         Write-Host ''
         Write-Host 'Ausweichlösung bis zum nächsten Neustart: Startbildschirm-Dienst (TCL schaltet ihn beim Neustart ab).' -ForegroundColor Yellow
