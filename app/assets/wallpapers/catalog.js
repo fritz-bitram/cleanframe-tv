@@ -226,5 +226,50 @@ window.CleanFrameWallpapers = [
     "listColumn": 0,
     "dockQuiet": false,
     "clockMist": false
+  },
+  {
+    "id": "glacier",
+    "name": "Glacier ice",
+    "src": "assets/wallpapers/glacier.jpg",
+    "thumb": "assets/wallpapers/glacier-thumb.jpg",
+    "tone": "light",
+    "ut": {
+      "tr": "mist",
+      "br": "mist"
+    },
+    "frostVeil": 0.2,
+    "listColumn": 0,
+    "dockQuiet": false,
+    "clockMist": true
+  },
+  {
+    "id": "mossfield",
+    "name": "Moss lava field",
+    "src": "assets/wallpapers/mossfield.jpg",
+    "thumb": "assets/wallpapers/mossfield-thumb.jpg",
+    "tone": "light",
+    "ut": {
+      "tr": "mist",
+      "br": "mist"
+    },
+    "frostVeil": 0.2,
+    "listColumn": 0,
+    "dockQuiet": false,
+    "clockMist": true
+  },
+  {
+    "id": "blossom",
+    "name": "Spring blossom",
+    "src": "assets/wallpapers/blossom.jpg",
+    "thumb": "assets/wallpapers/blossom-thumb.jpg",
+    "tone": "light",
+    "ut": {
+      "tr": "mist",
+      "br": "mist"
+    },
+    "frostVeil": 0.44,
+    "listColumn": 3,
+    "dockQuiet": false,
+    "clockMist": true
   }
 ];

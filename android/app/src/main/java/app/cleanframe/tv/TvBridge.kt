@@ -100,11 +100,11 @@ class TvBridge(
     @JavascriptInterface
     fun openHome(): String = guard {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-        val target = launcherActivities(null, home)
+        // Only Google TV's own Home. Other HOME entries (e.g. the system's FallbackHome) are not
+        // usable screens. When the setup script has turned Google TV Home off, there is none.
+        val target = launcherActivities(null, home.setPackage(GOOGLE_TV_HOME))
             .map { it.activityInfo }
-            .filter { it.packageName != activity.packageName }
-            .sortedBy { if (it.packageName == GOOGLE_TV_HOME) 0 else 1 }
-            .firstOrNull() ?: return@guard error("No other Home screen is installed.")
+            .firstOrNull() ?: return@guard error("Google TV Home is switched off on this TV.", "Turn it back on with Rueckgaengig.bat.")
         HomeGuard.bypass = true // the user asked for Google TV's Home explicitly
         start(home.setClassName(target.packageName, target.name))
     }

@@ -21,6 +21,15 @@ try {
     $out = Invoke-Adb shell pm enable $p
     if ($out -match 'enabled') { Write-Host ('  an: ' + $p) -ForegroundColor Green } else { Write-Host ('  ' + $p + ' -> ' + $out) -ForegroundColor Yellow }
   }
+  foreach ($c in @($lines | Where-Object { $_ -like 'komponente|*' } | ForEach-Object { $_.Split('|')[1] } | Select-Object -Unique)) {
+    Write-Host ('  an: ' + $c + ' ' + (Invoke-Adb shell pm enable $c))
+  }
+  # Oldest saved Home role holder (normally Google TV Home) becomes Home again.
+  $roles = @($lines | Where-Object { $_ -like 'rolle|*' } | ForEach-Object { $_.Split('|')[2] })
+  if ($roles.Count) {
+    Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $roles[-1] | Out-Null
+    Write-Host ('  Startbildschirm wieder: ' + $roles[-1]) -ForegroundColor Green
+  }
   foreach ($l in ($lines | Where-Object { $_ -like 'recht|*' } | Select-Object -Unique)) {
     $p = $l.Split('|'); Invoke-Adb shell pm revoke $p[1] $p[2] | Out-Null
   }

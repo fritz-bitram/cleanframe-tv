@@ -182,7 +182,7 @@ function Save-Screenshot([string]$Name) {
 
 # After a restart: wait until the TV is reachable again and has finished booting.
 function Wait-TvBack {
-  Write-Host 'Warte, bis der Fernseher wieder da ist (bis zu 4 Minuten) ...'
+  Write-Host 'Warte bis zu 4 Minuten, ob der Fernseher erreichbar bleibt (sonst einfach später Pruefen.bat) ...'
   Start-Sleep -Seconds 30
   $deadline = (Get-Date).AddMinutes(4)
   while ((Get-Date) -lt $deadline) {
@@ -207,6 +207,8 @@ function Show-HomeState([string]$Name = 'zustand') {
   Write-Host ('Laufzeit (s): ' + (Invoke-Adb shell cat /proc/uptime))
   Write-Host ('Gebunden: ' + (Invoke-Adb shell "dumpsys accessibility | grep -i -E 'bound services|crashed services' | head -n 2"))
   Write-Host ('Vorne: ' + (Get-Front))
+  Write-Host ('System-Startbildschirm: ' + (Get-SystemHome))
+  Write-Host ('Google TV Home: ' + (Invoke-Adb shell "pm list packages -d | grep -c $($script:GoogleHome)" | ForEach-Object { if ($_ -eq '1') { 'abgeschaltet' } else { 'aktiv' } }))
   Write-Host 'CleanFrame-Protokoll (letzte Einträge):'
   Write-Host (Invoke-Adb shell "tail -n 40 /sdcard/Android/data/$($script:App)/files/homeguard.log 2>/dev/null")
   Save-Screenshot $Name
@@ -234,20 +236,83 @@ function Enable-HomeGuard {
   return $false
 }
 
-# Restart, wait, and check what the TV shows afterwards. Returns $true if CleanFrame is in front.
+# Restart and, if the TV comes back on the network, check what it shows. The TV usually turns
+# wireless debugging off at a restart; then the check is done later with Pruefen.bat.
 function Test-AfterRestart {
-  Step 'Neustart-Test'
+  Step 'Neustart'
   Invoke-Adb reboot | Out-Null
-  if (-not (Wait-TvBack)) {
-    Write-Host 'Der Fernseher ist nach dem Neustart nicht erreichbar (Kabelloses Debugging ist dann meist aus).' -ForegroundColor Yellow
-    Write-Host 'Bitte: Debugging am Fernseher wieder einschalten und Pruefen.bat starten.'
-    return $false
-  }
-  Write-Host 'Fernseher ist wieder da. Warte noch 80 Sekunden, bis alle Startprüfungen gelaufen sind ...'
-  Start-Sleep -Seconds 80
+  Write-Host 'Der Fernseher startet neu. Danach sollte direkt CleanFrame erscheinen.'
+  Write-Host 'Zum Nachprüfen: Kabelloses Debugging am Fernseher wieder einschalten (CleanFrame > Settings > TV > TV settings) und Pruefen.bat starten.'
+  if (-not (Wait-TvBack)) { return $false }
+  Write-Host 'Fernseher ist wieder erreichbar. Warte 60 Sekunden ...'
+  Start-Sleep -Seconds 60
   $front = Get-Front
   Show-HomeState 'nach-neustart'
-  if ($front -match 'app\.cleanframe\.tv') { Write-Host ''; Write-Host 'Neustart-Test bestanden: CleanFrame ist vorne.' -ForegroundColor Green; return $true }
-  Write-Host ''; Write-Host 'Neustart-Test: CleanFrame ist NICHT vorne. Sag Claude Bescheid, Protokoll und Bildschirmfoto liegen in diesem Ordner.' -ForegroundColor Yellow
+  if ($front -match 'app\.cleanframe\.tv') { Write-Host ''; Write-Host 'Neustart geprüft: CleanFrame ist vorne.' -ForegroundColor Green; return $true }
+  Write-Host ''; Write-Host 'Nach dem Neustart ist CleanFrame NICHT vorne. Sag Claude Bescheid, Protokoll und Bildschirmfoto liegen in diesem Ordner.' -ForegroundColor Yellow
+  return $false
+}
+
+$script:GoogleHome = 'com.google.android.apps.tv.launcherx'
+
+# Which activity Android itself would open as Home (the same lookup it does at every restart).
+function Get-SystemHome {
+  $out = Invoke-Adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME
+  $line = @($out -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+/\S+$' }) | Select-Object -Last 1
+  return [string]$line
+}
+
+# Puts Google TV's Home back exactly as before (used for automatic rollback).
+function Undo-CleanFrameHome([string]$OldRole, [string[]]$Components) {
+  Invoke-Adb shell pm enable $script:GoogleHome | Out-Null
+  foreach ($c in $Components) { Invoke-Adb shell pm enable $c | Out-Null }
+  if ($OldRole) { Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $OldRole | Out-Null }
+}
+
+# Makes CleanFrame the TV's real Home: Google TV's Home is disabled (not deleted). Checked twice;
+# on any failure everything is put back automatically.
+function Set-CleanFrameHome {
+  Step 'CleanFrame als einziger Startbildschirm'
+  $candidates = @((Invoke-Adb shell cmd package query-activities --components -a android.intent.action.MAIN -c android.intent.category.HOME) -split "`r?`n" |
+    ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^\S+/\S+$' })
+  Write-Host ('  Startbildschirme im System: ' + ($candidates -join ', '))
+  $oldRole = ((Invoke-Adb shell cmd role get-role-holders --user 0 android.app.role.HOME) -split '[;\s]+' | Where-Object { $_ -and $_ -ne $script:App } | Select-Object -First 1)
+  if ($oldRole) { Remember ('rolle|android.app.role.HOME|' + $oldRole) }
+
+  Invoke-Adb shell cmd role add-role-holder --user 0 android.app.role.HOME $script:App | Out-Null
+  Invoke-Adb shell cmd package set-home-activity --user 0 "$($script:App)/.MainActivity" | Out-Null
+  # Google TV's setup app has a recovery Home that would otherwise take over once Google TV Home is off.
+  # Only that Home entry is disabled, not the setup app itself (it also manages Wi-Fi).
+  $disabled = @()
+  foreach ($c in ($candidates | Where-Object { $_ -like 'com.google.android.tungsten.setupwraith/*' })) {
+    $o = Invoke-Adb shell pm disable-user --user 0 $c
+    if ($o -match 'disabled') { Remember ('komponente|' + $c); $disabled += $c; Write-Host ('  aus: ' + $c) }
+    else { Write-Host ('  nicht möglich: ' + $c + ' -> ' + $o) -ForegroundColor Yellow }
+  }
+  $o = Invoke-Adb shell pm disable-user --user 0 $script:GoogleHome
+  if ($o -notmatch 'disabled-user') {
+    Write-Host ('  Google TV Home ließ sich nicht abschalten: ' + $o) -ForegroundColor Yellow
+    Undo-CleanFrameHome $oldRole $disabled
+    return $false
+  }
+  Remember ('paket|' + $script:GoogleHome)
+  Write-Host '  Google TV Home ist abgeschaltet.'
+  Start-Sleep -Seconds 2
+
+  # Check 1: what Android would open at the next restart.
+  $systemHome = Get-SystemHome
+  Write-Host ('  System-Startbildschirm: ' + $systemHome)
+  # Check 2: a real Home key press.
+  Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
+  Start-Sleep -Seconds 4
+  $front = Get-Front
+  Write-Host ('  Vorne nach Home-Taste: ' + $front)
+  if ($systemHome -match '^app\.cleanframe\.tv/' -and $front -match 'app\.cleanframe\.tv') {
+    Write-Host '  Geprüft: CleanFrame ist jetzt der Startbildschirm, auch nach einem Neustart.' -ForegroundColor Green
+    return $true
+  }
+  Write-Host '  Prüfung fehlgeschlagen. Stelle Google TV Home automatisch wieder her ...' -ForegroundColor Yellow
+  Undo-CleanFrameHome $oldRole $disabled
+  Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
   return $false
 }

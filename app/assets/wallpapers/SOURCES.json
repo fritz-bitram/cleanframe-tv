@@ -148,5 +148,35 @@
     "tone": "light",
     "credit": "Cristina Gottardi",
     "source": "https://unsplash.com/photos/CSpjU6hYo_0"
+  },
+  {
+    "id": "glacier",
+    "name": "Glacier ice",
+    "src": "assets/wallpapers/glacier.jpg",
+    "thumb": "assets/wallpapers/glacier-thumb.jpg",
+    "pos": "50% 50%",
+    "tone": "light",
+    "credit": "Fritz Bertram",
+    "source": "Own photograph supplied by the owner of this build"
+  },
+  {
+    "id": "mossfield",
+    "name": "Moss lava field",
+    "src": "assets/wallpapers/mossfield.jpg",
+    "thumb": "assets/wallpapers/mossfield-thumb.jpg",
+    "pos": "50% 50%",
+    "tone": "light",
+    "credit": "Fritz Bertram",
+    "source": "Own photograph supplied by the owner of this build"
+  },
+  {
+    "id": "blossom",
+    "name": "Spring blossom",
+    "src": "assets/wallpapers/blossom.jpg",
+    "thumb": "assets/wallpapers/blossom-thumb.jpg",
+    "pos": "50% 50%",
+    "tone": "light",
+    "credit": "Fritz Bertram",
+    "source": "Own photograph supplied by the owner of this build"
   }
 ]

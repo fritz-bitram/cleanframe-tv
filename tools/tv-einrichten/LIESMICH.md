@@ -4,27 +4,29 @@ Ein Doppelklick erledigt drei Dinge: **CleanFrame installieren**, **Werbung und 
 
 ## Anleitung (Windows-PC im selben WLAN wie der Fernseher)
 
-1. **Am Fernseher:** Einstellungen → System → Info → 7× auf „Android TV-Betriebssystem-Build“ klicken, bis „Sie sind jetzt Entwickler“ erscheint (nur beim ersten Mal).
-2. **Am Fernseher:** Einstellungen → System → Entwickleroptionen → **Kabelloses Debugging** einschalten.
-3. **Am PC:** **`TV-einrichten.bat`** doppelklicken und alle Fragen mit **Enter** bestätigen. Ist der PC schon gekoppelt, findet das Skript den Fernseher von selbst. Sonst fragt es nach IP:Port und Code vom Fernseher („Gerät mit Kopplungscode koppeln“).
-4. Fragt der Fernseher etwas (z. B. ob die App installiert werden darf): **Zulassen**.
-5. Am Ende startet das Skript den Fernseher neu, wartet und **prüft selbst**, ob danach CleanFrame vorne ist (ca. 3 Minuten). Ist der Fernseher danach nicht erreichbar: Debugging wieder einschalten und **`Pruefen.bat`** starten.
+1. **Am Fernseher:** Einstellungen → System → Entwickleroptionen → **Kabelloses Debugging** einschalten. Beim allerersten Mal vorher unter System → Info 7× auf „Android TV-Betriebssystem-Build“ klicken.
+2. **Am PC:** **`TV-einrichten.bat`** doppelklicken und alle Fragen mit **Enter** bestätigen.
+3. Fragt der Fernseher etwas (z. B. ob die App installiert werden darf): **Zulassen**.
+4. Das Skript schaltet den Google-TV-Startbildschirm ab und **prüft sofort selbst**, ob CleanFrame der Startbildschirm ist, auch für den nächsten Neustart. Klappt das nicht, stellt es Google TV automatisch wieder her.
+5. Danach startet der Fernseher neu. Es erscheint CleanFrame.
 
-Jeder Lauf legt ein Protokoll und Bildschirmfotos vom Fernseher in diesen Ordner. Wer erst nur schauen will, startet `Probelauf.bat`: Damit wird nichts geändert.
+**Nachprüfen (optional):** Kabelloses Debugging wieder einschalten (CleanFrame → Settings → TV → TV settings → System → Entwickleroptionen) und **`Pruefen.bat`** starten. Ein Protokoll und Bildschirmfotos landen in diesem Ordner.
 
 ## CleanFrame bedienen
 
 - **HDMI-Eingang umbenennen:** Zahnrad → TV → Inputs → Rename inputs
 - **Apps auswählen und umsortieren:** Zahnrad → Apps on Home
-- **Zum originalen Google TV:** Zurück-Taste auf Home → „Google TV Home“
+- **Android-Einstellungen (Bild, Ton, Netzwerk):** Zahnrad → TV → TV settings
 
 ## Was abgeschaltet wird
 
 - **Immer:** TCL-Werbezeilen und -Empfehlungen, Werbenachrichten, TCL Channel/TV+, Tracking (Samba TV, Protokoll-Upload), Hintergrund-Installer für Partner-Apps, Demo- und Hotelmodus, Google-Feedback und Partner-Pings, Play Games.
 - **Standard ja:** Alexa, TCL-Bildschirmspiegelung (Chromecast bleibt).
 - **Standard nein:** YouTube Music; Google Assistant (Mikrofon-Taste); TCL-Analysedienst `ttvs` (damit kommen auch keine Firmware-Updates mehr).
-- **Bleibt:** HDMI/Live-TV, Eingangsauswahl, Fernbedienung, Play Store, Chromecast, Game Bar und der Google-TV-Startbildschirm im Hintergrund.
+- **Bleibt:** HDMI/Live-TV, Eingangsauswahl, Fernbedienung, Play Store, Chromecast und Game Bar (für Konsolen).
 
-**So funktioniert der Startbildschirm:** Ein kleiner Bedienungshilfe-Dienst („CleanFrame als Startbildschirm“) öffnet CleanFrame, sobald Google TV seinen eigenen Startbildschirm vorne zeigt: nach der Home-Taste, nach einem Neustart und nach dem Aufwachen. Er erkennt nur, welche App vorne ist, und liest keine Inhalte und keine Eingaben. Setzt der Fernseher den Dienst zurück, schaltet CleanFrame ihn selbst wieder ein. Abschalten geht unter Einstellungen → Bedienungshilfen oder mit `Rueckgaengig.bat`.
+**Gut zu wissen:** Der Google-TV-Startbildschirm ist abgeschaltet, nicht gelöscht. Die Netflix-/YouTube-Tasten der Fernbedienung können dadurch ausfallen; die Apps öffnest du dann über CleanFrame. „Google TV Home“ in CleanFrame meldet, dass er abgeschaltet ist. `Rueckgaengig.bat` stellt alles wieder her.
+
+**Zusätzliche Absicherung:** Ein kleiner Bedienungshilfe-Dienst („CleanFrame als Startbildschirm“) öffnet CleanFrame, sobald Google TV seinen eigenen Startbildschirm vorne zeigt: nach der Home-Taste, nach einem Neustart und nach dem Aufwachen. Er erkennt nur, welche App vorne ist, und liest keine Inhalte und keine Eingaben. Setzt der Fernseher den Dienst zurück, schaltet CleanFrame ihn selbst wieder ein. Abschalten geht unter Einstellungen → Bedienungshilfen oder mit `Rueckgaengig.bat`.
 
 Paketliste: `pakete.txt`. Quellen sind getestete C7K-Listen von tvdebloat.com (UK, Brasilien) sowie techpp.app. Jeder Lauf schreibt ein Protokoll in diesen Ordner.

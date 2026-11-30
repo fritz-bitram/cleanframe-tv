@@ -11,15 +11,26 @@ try {
   if ($Probelauf) { Write-Host 'PROBELAUF: Es wird nichts geändert.' -ForegroundColor Yellow }
   $model = Connect-Tv
   if ($NurPruefen) {
-    Step 'Prüfen: Öffnet die Home-Taste CleanFrame?'
-    $ok = Test-HomeKey
-    if (-not $ok) { Write-Host '  Schalte den Startbildschirm-Dienst erneut ein ...'; $ok = Enable-HomeGuard }
+    Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
+    $systemHome = Get-SystemHome
+    Write-Host ('  System-Startbildschirm: ' + $systemHome)
+    if ($systemHome -match '^app\.cleanframe\.tv/') {
+      Invoke-Adb shell input keyevent KEYCODE_HOME | Out-Null
+      Start-Sleep -Seconds 4
+      $front = Get-Front
+      Write-Host ('  Vorne nach Home-Taste: ' + $front)
+      $ok = $front -match 'app\.cleanframe\.tv'
+    } else {
+      # Google TV Home is still the system Home: the start-screen service has to pull CleanFrame forward.
+      $ok = Test-HomeKey
+      if (-not $ok) { Write-Host '  Schalte den Startbildschirm-Dienst erneut ein ...'; $ok = Enable-HomeGuard }
+    }
     Show-HomeState 'pruefen'
-    if ($ok) { Write-Host ''; Write-Host 'Alles in Ordnung.' -ForegroundColor Green }
-    else { Write-Host ''; Write-Host 'Noch nicht gelöst. Sag Claude Bescheid, das Protokoll liegt in diesem Ordner.' -ForegroundColor Yellow }
+    if ($ok) { Write-Host ''; Write-Host 'Alles in Ordnung: Die Home-Taste öffnet CleanFrame.' -ForegroundColor Green }
+    else { Write-Host ''; Write-Host 'Noch nicht gelöst. Sag Claude Bescheid, Protokoll und Bildschirmfoto liegen in diesem Ordner.' -ForegroundColor Yellow }
     return
   }
-  if ($model -notmatch 'C7K' -and -not (Ask-YesNo "Das ist für den TCL C7K gemacht, das Gerät meldet '$model'. Trotzdem weiter?" $false)) { return }
+  if ($model -notmatch 'C7K|Smart TV Pro' -and -not (Ask-YesNo "Das ist für den TCL C7K gemacht, das Gerät meldet '$model'. Trotzdem weiter?" $false)) { return }
 
   # 1/3 CleanFrame
   Step '1/3  CleanFrame installieren'
@@ -60,10 +71,14 @@ try {
     Write-Host 'Dann bleibt der Google-TV-Startbildschirm.' -ForegroundColor Yellow
   } elseif (Ask-YesNo 'Soll die Home-Taste künftig CleanFrame öffnen?' $true) {
     $guard = Enable-HomeGuard
+    Write-Host ''
+    Write-Host 'Damit auch nach einem Neustart nur noch CleanFrame erscheint, wird der Google-TV-Startbildschirm abgeschaltet (nicht gelöscht).'
+    Write-Host 'Folgen: Google-TV-Startseite mit Empfehlungen und Werbung ist weg. Die Netflix-/YouTube-Tasten der Fernbedienung können danach ausfallen.'
+    Write-Host 'Alles lässt sich mit Rueckgaengig.bat zurücknehmen. Klappt die Prüfung nicht, stellt das Skript Google TV sofort selbst wieder her.'
+    $real = $false
+    if (Ask-YesNo 'Google-TV-Startbildschirm abschalten und CleanFrame zum einzigen Startbildschirm machen?' $true) { $real = Set-CleanFrameHome }
     Show-HomeState 'vor-neustart'
-    if ($guard -and (Ask-YesNo 'Jetzt den Neustart-Test machen? (Fernseher startet neu, das Skript prüft danach selbst; ca. 3 Minuten)' $true)) {
-      Test-AfterRestart | Out-Null
-    }
+    if (($guard -or $real) -and (Ask-YesNo 'Fernseher jetzt neu starten?' $true)) { Test-AfterRestart | Out-Null }
   }
 
   Step 'Fertig'
