@@ -168,6 +168,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        GuardKeeper.schedule(this)
         HomeGuard.bypass = false
         HomeGuard.ensureEnabled(this)
         web.onResume()
@@ -175,6 +177,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        resumed = false
         resetOk()
         web.onPause()
         super.onPause()
@@ -188,6 +191,10 @@ class MainActivity : Activity() {
     companion object {
         const val ORIGIN_HOST = WebViewAssetLoader.DEFAULT_DOMAIN
         const val EXTRA_OPEN = "open"
+
+        /** CleanFrame is on screen (the Settings button then opens its own settings). */
+        @Volatile
+        var resumed = false
         private const val REQUEST_UNINSTALL = 41
     }
 }

@@ -69,6 +69,7 @@ function fakeBridge() {
       return reply({ ok: true });
     },
     remoteKeys: () => reply(keys),
+    remoteHelper: () => reply({ running: window.__helperRunning !== false, allowed: window.__helperAllowed !== false }),
     learnKey: raw => {
       const req = JSON.parse(raw); calls.push(['learnKey', req.target]);
       setTimeout(() => { keys[req.target] = 'KEYCODE_PROG_RED'; window.CleanFrameAndroidReply(req.reply, JSON.stringify({ ok: true })); }, 20);
@@ -179,6 +180,9 @@ try {
   const remoteText = await page.evaluate(() => document.querySelector('#appearanceRows').textContent);
   check('Learning a button records it', (await calls()).some(c => c[0] === 'learnKey' && c[1] === 'netflix') && /PROG_RED|Prog red|assigned/i.test(remoteText), remoteText);
   await page.screenshot({ path: out + 'settings-remote.png' });
+  const helperOff = await page.evaluate(() => { window.__helperRunning = false; window.__helperAllowed = false; window.ShoreQA.nav('down'); window.ShoreQA.nav('up');
+    const text = document.querySelector('#appearanceRows').textContent; window.__helperRunning = true; window.__helperAllowed = true; return text; });
+  check('Remote buttons says when the helper is off and how to fix it', /Remote helper is off.*TV-einrichten\.bat/.test(helperOff), helperOff);
   await page.evaluate(() => window.ShoreQA.nav('back', 'back', 'back'));
   await page.waitForTimeout(50);
   s = await state();
@@ -191,7 +195,7 @@ try {
   await page.evaluate(() => window.ShoreQA.activate('background.wallpaper'));
   await page.waitForTimeout(100);
   const walls = await page.evaluate(() => [document.querySelectorAll('.wallpaper-rows > *').length, (document.querySelector('.wallpaper-count') || {}).textContent]);
-  check('Wallpaper picker offers only the six chosen photos', /of 6/.test(walls[1] || ''), walls);
+  check('Wallpaper picker offers only the seven chosen photos', /of 7/.test(walls[1] || ''), walls);
   await page.screenshot({ path: out + 'wallpapers.png' });
 
   await page.evaluate(() => window.ShoreQA.nav('back', 'back', 'back', 'back'));

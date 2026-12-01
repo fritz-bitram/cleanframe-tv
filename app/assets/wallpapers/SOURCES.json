@@ -178,5 +178,15 @@
     "tone": "light",
     "credit": "Fritz Bertram",
     "source": "Own photograph supplied by the owner of this build"
+  },
+  {
+    "id": "icecrystal",
+    "name": "Ice crystals",
+    "src": "assets/wallpapers/icecrystal.jpg",
+    "thumb": "assets/wallpapers/icecrystal-thumb.jpg",
+    "pos": "50% 50%",
+    "tone": "dark",
+    "credit": "Fritz Bertram",
+    "source": "Own photograph supplied by the owner of this build"
   }
 ]

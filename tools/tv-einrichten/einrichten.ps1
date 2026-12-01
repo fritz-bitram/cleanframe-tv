@@ -11,8 +11,9 @@ try {
   if ($Probelauf) { Write-Host 'PROBELAUF: Es wird nichts geändert.' -ForegroundColor Yellow }
   $model = Connect-Tv
   if ($NurPruefen) {
-    Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
     Copy-OwnerIcons
+    Enable-RemoteHelper
+    Step 'Prüfen: Ist CleanFrame der Startbildschirm?'
     if (Repair-CleanFrameHome) { Remove-OtherLaunchers; Repair-CleanFrameHome | Out-Null }
     $systemHome = Get-SystemHome
     Write-Host ('  System-Startbildschirm: ' + $systemHome)
@@ -57,6 +58,7 @@ try {
     if (-not $hadApp) { Remember ('app|' + $script:App) }
     Write-Host '  CleanFrame ist installiert.' -ForegroundColor Green
     Copy-OwnerIcons
+    Enable-RemoteHelper
   }
 
   # 2/3 Entrümpeln

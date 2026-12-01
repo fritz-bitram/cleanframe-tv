@@ -27,6 +27,16 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="content" android:host="android.media.tv" />
         </intent>
+        <!-- Picture and sound pages for the Settings panel. -->
+        <package android:name="com.tcl.settings" />
+        <package android:name="com.tcl.tvsettings" />
+        <package android:name="com.android.tv.settings" />
+        <intent>
+            <action android:name="android.settings.DISPLAY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SOUND_SETTINGS" />
+        </intent>
     </queries>
 
     <application
@@ -70,6 +80,22 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/home_guard" />
         </service>
+
+        <!-- The Settings button while another app or an HDMI input is on screen. -->
+        <activity
+            android:name=".QuickPanelActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="app.cleanframe.tv.panel"
+            android:theme="@style/QuickPanel" />
+
+        <!-- Switches the remote helper back on when the TV turns it off (every few minutes, after updates). -->
+        <receiver android:name=".GuardKeeper" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

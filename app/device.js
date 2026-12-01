@@ -266,6 +266,7 @@
     }
     function remoteKeys() { var res = call('remoteKeys'); return res.error || !res.value ? {} : res.value; }
     function learnKey(target, done) { ask('learnKey', { target: target }, done); }
+    function remoteHelper() { var res = call('remoteHelper'); return res.error || !res.value ? null : { running: !!res.value.running, allowed: !!res.value.allowed }; }
     function packageOf(appId) { return byTizen[appId] ? PACKAGES[byTizen[appId]] || appId : appId; }
     /* Installed packages report whether they can be removed (pre-installed apps can only be turned off). */
     function appState(appId) {
@@ -302,10 +303,10 @@
       sources: function (done) { var res = readInputs(); later(done, res.error || null, res.error ? undefined : res.value); },
       setSource: setSourceA, cancelSource: function () {}, renameSource: renameSource, defaultHome: defaultHome,
       setSourceIcon: setSourceIcon, remoteKeys: remoteKeys, learnKey: learnKey,
-      appState: appState, appInfo: appInfo, uninstall: uninstall, customIcons: customIcons,
+      appState: appState, appInfo: appInfo, uninstall: uninstall, customIcons: customIcons, remoteHelper: remoteHelper,
       platform: { id: 'android', name: 'TV', home: 'Google TV Home', homeLine: 'Open the Google TV Home screen', summary: 'TV settings and remote buttons',
         /* The owner's own photos plus three of the bundled ones. */
-        wallpapers: ['glacier', 'mossfield', 'blossom', 'alpine', 'summit', 'valley'],
+        wallpapers: ['glacier', 'icecrystal', 'mossfield', 'blossom', 'alpine', 'summit', 'valley'],
         homeAvailable: function () { var res = call('homeAvailable'); return !res.error && !!(res.value && res.value.available); } }
     };
   }

@@ -138,16 +138,34 @@ class TvBridge(
         val reply = req.getString("reply")
         val target = req.getString("target")
         if (!REPLY.matches(reply) || target !in RemoteKeys.TARGETS) return@guard error("Invalid request.")
-        HomeGuard.ensureEnabled(activity)
-        val helper = HomeGuard.instance
-            ?: return@guard error("The remote helper is not running yet. Wait a moment and try again.")
-        helper.learn(target) { problem ->
+        // The TV may have switched the helper off; switching it back on takes a moment, so wait
+        // off the page's thread and answer through CleanFrameAndroidReply either way.
+        fun answer(problem: String?) {
             val json = if (problem == null) JSONObject().put("ok", true) else JSONObject().put("error", problem)
             runJs("window.CleanFrameAndroidReply&&window.CleanFrameAndroidReply(" +
                 JSONObject.quote(reply) + "," + JSONObject.quote(json.toString()) + ")")
         }
+        HomeGuard.ensureEnabled(activity)
+        Thread {
+            var helper = HomeGuard.instance
+            var waited = 0
+            while (helper == null && waited < 6_000) { Thread.sleep(250); waited += 250; helper = HomeGuard.instance }
+            if (helper == null) answer(if (helperAllowed()) "The remote helper did not start. Try again in a moment."
+                else "Run TV-einrichten.bat on the PC once more – it allows CleanFrame to switch on its remote helper.")
+            else helper.learn(target) { problem -> answer(problem) }
+        }.start()
         ok()
     }
+
+    /** Whether the remote helper runs and whether CleanFrame may switch it back on by itself. */
+    @JavascriptInterface
+    fun remoteHelper(): String = guard {
+        HomeGuard.ensureEnabled(activity)
+        JSONObject().put("running", HomeGuard.instance != null).put("allowed", helperAllowed()).toString()
+    }
+
+    private fun helperAllowed() =
+        activity.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
 
     /**
      * The owner's own input icons: white PNG or WebP files the setup script copies into

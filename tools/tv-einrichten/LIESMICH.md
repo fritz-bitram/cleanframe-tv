@@ -25,6 +25,8 @@ Das LAN-Kabel bleibt danach dran. Willst du später doch WLAN: in den Einstellun
 - **Standard nein:** YouTube Music; Google Assistant (Mikrofon-Taste); TCL-Analysedienst `ttvs` (damit kommen auch keine Firmware-Updates mehr).
 - **Bleibt:** HDMI/Live-TV, Eingangsauswahl, Fernbedienung, Play Store, Chromecast und Game Bar (für Konsolen).
 
+**Einstellungen-Taste und Fernbedienungs-Helfer:** Auf dem CleanFrame-Startbildschirm öffnet die Einstellungen-Taste die CleanFrame-Einstellungen, in jeder anderen App und auf HDMI ein Panel rechts mit Bild, Ton, Eingängen und allen Einstellungen. Das und die angelernten Netflix-/Prime-/YouTube-Tasten erledigt der Fernbedienungs-Helfer (eine Bedienungshilfe von CleanFrame). Das Skript schaltet ihn bei jedem Lauf ein und erlaubt CleanFrame, ihn selbst wieder einzuschalten, wenn TCL ihn abschaltet.
+
 **Eigene Icons:** Weiße PNG-Dateien mit transparentem Hintergrund im Ordner `Icons` (z. B. `playstation.png`, `switch.png`) kopiert das Skript bei jedem Lauf auf den Fernseher. In CleanFrame stehen sie dann ganz vorn in der Icon-Auswahl (OK lange auf einer HDMI-Kachel halten). Eingänge, die PlayStation oder Switch heißen, bekommen sie automatisch. Die Icons gehören nicht zur App und landen nicht auf GitHub.
 
 **Gut zu wissen:** Der Google-TV-Startbildschirm ist abgeschaltet, nicht gelöscht. Die Netflix-/YouTube-Tasten der Fernbedienung können dadurch ausfallen; die Apps öffnest du dann über CleanFrame. „Google TV Home“ in CleanFrame meldet, dass er abgeschaltet ist. `Rueckgaengig.bat` stellt alles wieder her.

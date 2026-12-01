@@ -245,6 +245,32 @@ function Show-HomeState([string]$Name = 'zustand') {
   Save-Screenshot $Name
 }
 
+# The remote helper (CleanFrame's accessibility service) carries the learned remote buttons and the
+# Settings panel over other apps. TCL switches it off at restarts; with this right CleanFrame switches
+# it back on by itself.
+function Enable-RemoteHelper {
+  Step 'Fernbedienungs-Helfer einschalten'
+  $grant = Invoke-Adb shell pm grant $script:App android.permission.WRITE_SECURE_SETTINGS
+  if ($grant) { Write-Host ('  Recht setzen: ' + $grant) -ForegroundColor Yellow } else { Remember ('recht|' + $script:App + '|android.permission.WRITE_SECURE_SETTINGS') }
+  $services = Invoke-Adb shell settings get secure enabled_accessibility_services
+  $enabledFlag = Invoke-Adb shell settings get secure accessibility_enabled
+  if ($services -notmatch [regex]::Escape($script:Guard)) {
+    Remember ('sicher|enabled_accessibility_services|' + $services)
+    $new = if (-not $services -or $services -eq 'null') { $script:Guard } else { $services + ':' + $script:Guard }
+    Invoke-Adb shell settings put secure enabled_accessibility_services $new | Out-Null
+  }
+  if ($enabledFlag -ne '1') {
+    Remember ('sicher|accessibility_enabled|' + $enabledFlag)
+    Invoke-Adb shell settings put secure accessibility_enabled 1 | Out-Null
+  }
+  Start-Sleep -Seconds 3
+  $bound = Invoke-Adb shell "dumpsys accessibility | grep -i 'bound services' | grep -c cleanframe"
+  if ($bound -match '^[1-9]') { Write-Host '  Fernbedienungs-Helfer läuft (Tasten anlernen, Einstellungen-Panel).' -ForegroundColor Green }
+  else { Write-Host '  Fernbedienungs-Helfer ist eingetragen, startet aber noch nicht. CleanFrame schaltet ihn beim nächsten Öffnen selbst ein.' -ForegroundColor Yellow }
+  # Picture/sound pages of the TV maker's settings app, for the Settings panel (diagnostics in the log).
+  Write-Host ('  Einstellungsseiten: ' + ((Invoke-Adb shell "dumpsys package com.tcl.settings | grep -i -o -E 'com.tcl.settings/[A-Za-z0-9_.]*(Picture|Sound|Audio)[A-Za-z0-9_.]*' | sort -u | head -n 12") -replace "`r?`n", ' '))
+}
+
 # Turns the start-screen service on (again) and checks it with a real Home key press.
 function Enable-HomeGuard {
   # Lets CleanFrame switch its own service back on if the TV turns it off at a restart.

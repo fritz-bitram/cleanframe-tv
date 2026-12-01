@@ -125,19 +125,22 @@ class HomeGuard : AccessibilityService() {
             return true
         }
         val target = RemoteKeys.targetFor(this, code) ?: RemoteKeys.defaultTarget(code) ?: return false
-        // The Settings button opens CleanFrame's settings only while CleanFrame is on screen;
-        // elsewhere (Netflix, HDMI) it keeps opening the TV's own picture and sound settings.
-        if (target == "settings" && lastFront != packageName) return false
         if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) perform(target)
         return true
     }
 
     private fun perform(target: String) {
         try {
+            // Settings: CleanFrame's own settings on Home; over any other app or an HDMI input the
+            // picture/sound panel on the right; pressed again, the panel closes.
             if (target == "settings") {
-                startActivity(Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra(MainActivity.EXTRA_OPEN, "settings"))
+                when {
+                    QuickPanelActivity.showing -> QuickPanelActivity.close()
+                    MainActivity.resumed -> startActivity(Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(MainActivity.EXTRA_OPEN, "settings"))
+                    else -> QuickPanelActivity.open(this)
+                }
                 return
             }
             val pkg = RemoteKeys.TARGETS[target] ?: return
@@ -185,8 +188,8 @@ class HomeGuard : AccessibilityService() {
          * Some TCL firmware removes third-party accessibility services at restart. If the user had
          * turned HomeGuard on and the setup script granted WRITE_SECURE_SETTINGS, put it back.
          */
+        /** Remote buttons and the Settings panel need the helper, so it is always switched back on. */
         fun ensureEnabled(context: Context) {
-            if (!prefs(context).getBoolean(KEY_WANTED, false)) return
             if (context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
                 GuardLog.write(context, "kann Dienst nicht selbst einschalten (Recht fehlt)")
                 return

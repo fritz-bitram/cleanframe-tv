@@ -271,5 +271,20 @@ window.CleanFrameWallpapers = [
     "listColumn": 3,
     "dockQuiet": false,
     "clockMist": true
+  },
+  {
+    "id": "icecrystal",
+    "name": "Ice crystals",
+    "src": "assets/wallpapers/icecrystal.jpg",
+    "thumb": "assets/wallpapers/icecrystal-thumb.jpg",
+    "tone": "dark",
+    "ut": {
+      "tr": "mist",
+      "br": "light"
+    },
+    "frostVeil": 0.12,
+    "listColumn": 0,
+    "dockQuiet": false,
+    "clockMist": false
   }
 ];

@@ -921,8 +921,9 @@
     }).concat(t.inputError ? [{ id: 'names-error', title: '', items: [], reason: t.inputError }] : []);
     if (t.group === 'remote') return [{ id: 'remote', title: '', items: REMOTE_TARGETS.map(function (pair) {
       var key = t.keys && t.keys[pair[0]];
-      return { action: 'learn.' + pair[0], label: pair[1], description: t.learning === pair[0] ? 'Press that button on the remote now…' : key ? 'Assigned – OK to change' : 'Not assigned – OK, then press the button' };
-    }), reason: t.remoteError || (t.learning ? '' : 'The Settings button opens these settings while CleanFrame is on screen.') }];
+      return { action: 'learn.' + pair[0], label: pair[1], description: t.learning === pair[0] ? 'Press that button on the remote now…' : key ? 'Assigned – OK to change'
+        : pair[0] === 'settings' ? 'Works as it is – OK to use another button' : 'Not assigned – OK, then press the button' };
+    }), reason: t.remoteError || (t.learning ? '' : remoteHelperLine()) }];
     if (t.group === 'names') return [{ id: 'names', title: '', items: t.inputs.map(function (input) {
       return { action: 'rename.' + input.number, label: input.name, description: input.name === input.label ? 'Rename ' + input.label : input.label };
     }), reason: t.inputError || '' }];
@@ -1031,6 +1032,13 @@
       catalog.revision++;
       render();
     });
+  }
+  /* The remote helper (an accessibility service) carries the learned buttons and the Settings panel. */
+  function remoteHelperLine() {
+    var h = FrameDevice.remoteHelper ? FrameDevice.remoteHelper() : null;
+    if (h && !h.running && !h.allowed) return 'Remote helper is off. Run TV-einrichten.bat on the PC once more; after that it stays on by itself.';
+    if (h && !h.running) return 'Remote helper is starting – learning a button waits for it.';
+    return 'Settings opens these settings on Home, and Picture, Sound and Inputs over other apps.';
   }
   function openRemote() {
     openAppearance('remote'); var t = top(); t.keys = FrameDevice.remoteKeys ? FrameDevice.remoteKeys() : {}; t.learning = ''; t.remoteError = '';
